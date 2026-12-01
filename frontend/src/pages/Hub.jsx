@@ -38,8 +38,6 @@ const HERO_ART = '/images/beastmode-logo-emblem.svg';
 
 const FWB_APP_URL = 'https://nv-friends-with-benefits.dp8t78cvgc.workers.dev';
 
-const BANK_APP_URL = 'https://nv-824-bank.dp8t78cvgc.workers.dev';
-
 const SPORTS_APP_URL = 'https://nv-sports-app.dp8t78cvgc.workers.dev';
 
 const HELIX_APP_URL = 'https://nv-824-helix.dp8t78cvgc.workers.dev';
@@ -74,7 +72,6 @@ const DONATE_PROJECTS = [
   { slug: 'where-needed', label: "Where it's needed most" },
   { slug: 'friends-with-benefits', label: 'Friends With Benefits' },
   { slug: '824-shield', label: '824 Shield' },
-  { slug: '824-bank', label: '824 Bank' },
   { slug: 'queen-victoria', label: 'Queen Victoria' },
 ];
 
@@ -392,16 +389,6 @@ export default function Hub() {
           gates on every call; Shop 824, the 824 merchandise storefront; and the
           unofficial Muse AI app for Windows, because if the tool is good, it should
           run where you work.
-        </p>
-        <p>
-          And watch this space:{' '}
-          <a href={BANK_APP_URL} target="_blank" rel="noreferrer">
-            824 Bank&trade;
-          </a>{' '}
-          — banking that knows your name, inspired by an idea from Nicholas&apos;s
-          father — is live today in demo mode, with simulated balances while we
-          build toward a licensed banking partner. When it fully launches, 824 Bank
-          becomes our top product on beastmode82420.com.
         </p>
         <p>
           Also on the roster:{' '}

@@ -5,7 +5,8 @@
 // model, and every answer is screened for leaked secrets, PII, and
 // system-prompt leakage BEFORE it reaches the visitor.
 //
-// Flow: budget (429) -> input guard (403, Shield-style) -> Workers AI
+// Flow: budget (429) -> input guard (403, Shield-style; every blocked
+// attempt is logged to ask_block_log, best-effort) -> Workers AI
 // (503 when the AI binding is absent or the call fails) -> output
 // guard (blocked: safe fallback; redacted: serve the redacted text).
 //
@@ -15,6 +16,7 @@
 // this prompt, this route, and this feature entirely.
 
 import { handle, json, fail } from './_lib/http.js';
+import { logAskBlock } from './_lib/askBlockLog.js';
 import { guardAiInput, guardAiOutput, createAiBudget } from '../../worker/shield/ai.js';
 
 export const ASK_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
@@ -60,7 +62,8 @@ export function resetAskBudget() {
   });
 }
 
-async function ask({ request, env }) {
+async function ask(context) {
+  const { request, env } = context;
   let body;
   try {
     body = await request.json();
@@ -90,6 +93,27 @@ async function ask({ request, env }) {
   // blocked the way Shield blocks everywhere else in this app.
   const input = guardAiInput(question);
   if (input.blocked) {
+    // Blocked-prompt log (2026-12-02): the attempt — timestamp,
+    // score, reasons, question truncated to 200 chars — lands in
+    // ask_block_log. Best-effort with the airlock's discipline:
+    // logAskBlock never rejects, waitUntil carries the write when
+    // the platform offers it, and the 403 below is identical
+    // whether the row landed or not. Clean questions are never
+    // logged — blocked attempts only.
+    const logged = logAskBlock(env, {
+      score: input.score,
+      reasons: input.reasons,
+      question,
+    });
+    if (typeof context.waitUntil === 'function') {
+      try {
+        context.waitUntil(logged);
+      } catch {
+        await logged;
+      }
+    } else {
+      await logged;
+    }
     return json(
       {
         error: 'blocked',

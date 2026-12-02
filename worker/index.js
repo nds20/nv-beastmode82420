@@ -26,6 +26,7 @@
 //   GET    /api/orders/:id/status                               (order token)
 //   GET    /api/orders/signal                    (public: latest paid order)
 //   GET    /api/payments/config
+//   POST   /api/ask                                   (public: Ask 824)
 //   POST   /api/donate/checkout         GET /api/donate/stats
 //   POST   /api/stripe/webhook                                  (Stripe-signed)
 //   POST   /api/customers/register
@@ -79,6 +80,7 @@ import { onRequestPost as orderCheckout } from '../functions/api/orders/[id]/che
 import { onRequestGet as orderStatus } from '../functions/api/orders/[id]/status.js';
 import { onRequestGet as orderSignal } from '../functions/api/orders/signal.js';
 import { onRequestGet as paymentsConfig } from '../functions/api/payments/config.js';
+import { onRequestPost as askPost } from '../functions/api/ask.js';
 import { onRequestPost as donateCheckout } from '../functions/api/donate/checkout.js';
 import { onRequestGet as donateStats } from '../functions/api/donate/stats.js';
 import { onRequestPost as stripeWebhook } from '../functions/api/stripe/webhook.js';
@@ -139,6 +141,7 @@ const ROUTES = [
   // beside the other orders routes for readability.
   { parts: ['api', 'orders', 'signal'], handlers: { GET: orderSignal } },
   { parts: ['api', 'payments', 'config'], handlers: { GET: paymentsConfig } },
+  { parts: ['api', 'ask'], handlers: { POST: askPost } },
   { parts: ['api', 'donate', 'checkout'], handlers: { POST: donateCheckout } },
   { parts: ['api', 'donate', 'stats'], handlers: { GET: donateStats } },
   { parts: ['api', 'stripe', 'webhook'], handlers: { POST: stripeWebhook } },

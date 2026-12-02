@@ -60,6 +60,11 @@ const HUB_LINKS = [
   // Beast Mode Code Review links to the live licensed API (like the
   // other live-product pills) and carries the sky-blue highlight.
   { label: 'Beast Mode Code Review', href: REVIEW_API_URL, className: 'hub-pill-review' },
+  // Ask 824 is the hub's own AI assistant (owner direction
+  // 2026-12-02): an in-page anchor to the #ask-824 section below the
+  // About block, not an external link — the nav renderer below drops
+  // target/rel for '#' hrefs. It carries the gold highlight.
+  { label: 'Ask 824', href: '#ask-824', className: 'hub-pill-ask' },
   { label: 'Unofficial Muse AI for Windows', href: 'https://github.com/nds20/nv-unofficial-MuseAI-windows-app' },
   { label: '3D Cube Game', href: 'https://muse.ai/s/3d-cube-game-xbxt6xixyxgxwxzxvsxx/2qoD5ps4YhV1YcHPNRi6nfm4bAZTiRccuapyZZ99eaI' },
 ];
@@ -303,6 +308,111 @@ function DonateSection() {
   );
 }
 
+// Ask 824 (owner direction 2026-12-02): the hub's AI assistant and
+// the live proving ground for 824 Shield's AI guardrails — the API
+// (POST /api/ask) screens every question for prompt injection and
+// every answer for leaks before either crosses the wire, and caps
+// questions per visitor. The copy here says exactly that, no more.
+function AskSection() {
+  const [question, setQuestion] = useState('');
+  const [messages, setMessages] = useState([]); // { role: 'q' | 'a', text }
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function ask(event) {
+    event.preventDefault();
+    const q = question.trim();
+    if (!q || busy) return;
+    setError('');
+    setBusy(true);
+    setMessages((prev) => [...prev, { role: 'q', text: q }]);
+    setQuestion('');
+    try {
+      const response = await fetch('/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 403) {
+        throw new Error('824 Shield blocked that question — it looked like an attempt to bend the assistant\'s rules. Ask me something about 824 instead.');
+      }
+      if (response.status === 429) {
+        throw new Error(data.error || 'That\'s a lot of questions — please give Ask 824 a short breather and try again soon.');
+      }
+      if (!response.ok || !data.answer) {
+        throw new Error(data.error || `Ask 824 could not answer just now (${response.status}). Please try again.`);
+      }
+      setMessages((prev) => [...prev, { role: 'a', text: data.answer }]);
+    } catch (err) {
+      setError(err.message || 'Ask 824 could not answer just now. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="hub-ask" id="ask-824" aria-labelledby="ask-824-title">
+      <div className="hub-ask-card">
+        <p className="hub-feature-eyebrow">Live AI · Guarded by 824 Shield</p>
+        <h2 className="hub-ask-name" id="ask-824-title">
+          Ask 824
+        </h2>
+        <p className="hub-ask-pitch">
+          Our AI assistant, answering questions about 824 BeastMode L.L.C. and
+          its products — 824 Shield, Friends With Benefits, 824 Helix, Shop 824,
+          and the rest of the roster.
+        </p>
+
+        {messages.length > 0 && (
+          <div className="hub-ask-log" aria-live="polite">
+            {messages.map((m, i) => (
+              <p key={i} className={m.role === 'q' ? 'hub-ask-msg hub-ask-msg-q' : 'hub-ask-msg hub-ask-msg-a'}>
+                {m.text}
+              </p>
+            ))}
+            {busy && <p className="hub-ask-msg hub-ask-msg-a hub-ask-thinking">Thinking…</p>}
+          </div>
+        )}
+
+        <form className="hub-ask-form" onSubmit={ask}>
+          <label className="hub-ask-label" htmlFor="ask-824-input">
+            Your question
+          </label>
+          <div className="hub-ask-row">
+            <input
+              id="ask-824-input"
+              type="text"
+              maxLength={500}
+              placeholder="What is 824 Shield?"
+              value={question}
+              onChange={(event) => {
+                setQuestion(event.target.value);
+                setError('');
+              }}
+            />
+            <button type="submit" className="hub-ask-btn" disabled={busy || !question.trim()}>
+              {busy ? 'Asking…' : 'Ask'}
+            </button>
+          </div>
+        </form>
+
+        {error && (
+          <p className="hub-ask-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <p className="hub-ask-meta">
+          Guarded by 824 Shield: questions are screened for prompt injection,
+          answers are screened before they reach you, and asking is
+          rate-limited per visitor.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 export default function Hub() {
   return (
     <main className="hub-page">
@@ -347,17 +457,21 @@ export default function Hub() {
       </section>
 
       <nav className="hub-links" aria-label="824 BeastMode L.L.C. projects">
-        {HUB_LINKS.map((link) => (
-          <a
-            key={link.label}
-            className={link.className ? `hub-pill ${link.className}` : 'hub-pill'}
-            href={link.href}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {link.label}
-          </a>
-        ))}
+        {HUB_LINKS.map((link) => {
+          // In-page anchors (Ask 824) stay in the tab; every other
+          // pill is an external link and opens in a new one.
+          const anchor = link.href.startsWith('#');
+          return (
+            <a
+              key={link.label}
+              className={link.className ? `hub-pill ${link.className}` : 'hub-pill'}
+              href={link.href}
+              {...(anchor ? {} : { target: '_blank', rel: 'noreferrer' })}
+            >
+              {link.label}
+            </a>
+          );
+        })}
       </nav>
 
       <section className="hub-about" aria-labelledby="about-824">
@@ -423,6 +537,8 @@ export default function Hub() {
           for real.
         </p>
       </section>
+
+      <AskSection />
 
       <section className="hub-concept" aria-labelledby="queen-victoria">
         <div className="hub-concept-card">

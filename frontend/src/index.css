@@ -524,6 +524,14 @@ body::before {
   box-shadow: 0 0 0 1px rgba(56, 189, 248, .45), 0 0 18px rgba(56, 189, 248, .55), 0 6px 18px rgba(0, 60, 120, .28);
 }
 .hub-page .hub-pill-review:hover { background: #0284c7; border-color: #0284c7; color: #ffffff; }
+/* Ask 824 highlight (owner direction 2026-12-02): the assistant's
+   pill stands out from the Kai-blue row in filled brand gold with
+   dark text and a gold glow, shifting to Kai blue on hover. */
+.hub-page .hub-pill-ask {
+  background: var(--gold); border-color: var(--gold); color: #141414;
+  box-shadow: 0 0 0 1px rgba(245, 185, 33, .45), 0 0 18px rgba(245, 185, 33, .5), 0 6px 18px rgba(0, 60, 120, .28);
+}
+.hub-page .hub-pill-ask:hover { background: #2ea8ff; border-color: #2ea8ff; color: #06121f; }
 .hub-hero img { filter: drop-shadow(0 18px 30px rgba(0,0,0,.35)); }
 .hub-hero { max-width: 660px; margin: 0 auto; padding-top: 34px; }
 .hub-hero img { width: 100%; height: auto; display: block; }
@@ -611,6 +619,78 @@ body::before {
 @media (max-width: 640px) {
   .hub-concept-card { padding: 32px 16px 28px; }
   .hub-concept-pitch { font-size: 16px; }
+}
+/* Ask 824 (owner direction 2026-12-02): the hub's AI assistant panel,
+   sitting between About and the concept showcases. Same black-and-gold
+   card language as the keystone/concept panels; the chat log reads
+   left-aligned inside the centered card, and every control clears the
+   44px tap-target floor. */
+.hub-ask { max-width: 880px; margin: 34px auto 0; padding: 0 22px; }
+.hub-ask-card {
+  background: linear-gradient(180deg, #141416, #070708);
+  border: 1px solid var(--gold-dim); border-top: 4px solid var(--gold);
+  border-radius: var(--radius);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, .4);
+  color: var(--ink); text-align: center;
+  padding: 40px 32px 36px;
+}
+.hub-ask-name {
+  font-family: var(--display); font-weight: 400; line-height: 1;
+  font-size: clamp(40px, 8vw, 62px); letter-spacing: 2px;
+  color: var(--ink); margin: 14px 0 12px;
+}
+.hub-ask-pitch { font-size: 18px; line-height: 1.5; color: #e9e5da; max-width: 560px; margin: 0 auto 26px; }
+.hub-ask-log {
+  display: flex; flex-direction: column; gap: 12px;
+  max-width: 640px; margin: 0 auto 22px; text-align: left;
+}
+.hub-ask-msg {
+  border-radius: 12px; padding: 12px 16px;
+  font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word;
+  max-width: 92%;
+}
+.hub-ask-msg-q {
+  align-self: flex-end;
+  background: rgba(46, 168, 255, .16); border: 1px solid rgba(46, 168, 255, .45); color: #eaf6ff;
+}
+.hub-ask-msg-a {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, .05); border: 1px solid rgba(238, 201, 94, .35); color: #e9e5da;
+}
+.hub-ask-thinking { color: var(--muted); font-style: italic; }
+.hub-ask-form { max-width: 640px; margin: 0 auto; text-align: left; }
+.hub-ask-label {
+  display: block; font-size: 13px; font-weight: 700;
+  letter-spacing: 1.5px; text-transform: uppercase; color: var(--gold);
+  margin-bottom: 10px;
+}
+.hub-ask-row { display: flex; gap: 10px; }
+.hub-ask-row input {
+  flex: 1 1 auto; min-width: 0; min-height: 48px;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--gold-dim);
+  border-radius: 12px; padding: 12px 16px;
+  color: var(--ink); font-size: 16px;
+}
+.hub-ask-row input::placeholder { color: var(--muted); }
+.hub-ask-row input:focus { outline: 2px solid #2ea8ff; outline-offset: 1px; }
+.hub-ask-btn {
+  flex: 0 0 auto; min-height: 48px; min-width: 88px;
+  background: var(--gold); color: #141414; border: 2px solid var(--gold);
+  border-radius: 999px; padding: 12px 28px;
+  font-size: 16px; font-weight: 700; letter-spacing: .6px; cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .06s ease;
+}
+.hub-ask-btn:hover:not(:disabled) { background: #2ea8ff; border-color: #2ea8ff; color: #06121f; }
+.hub-ask-btn:active:not(:disabled) { transform: translateY(1px); }
+.hub-ask-btn:disabled { opacity: .55; cursor: default; }
+.hub-ask-error { margin-top: 18px; font-size: 15px; font-weight: 600; color: #ff8f8a; }
+.hub-ask-meta { margin-top: 20px; font-size: 13.5px; letter-spacing: .4px; color: var(--muted); }
+@media (max-width: 640px) {
+  .hub-ask-card { padding: 32px 16px 28px; }
+  .hub-ask-pitch { font-size: 16px; }
+  .hub-ask-row { flex-direction: column; }
+  .hub-ask-btn { width: 100%; }
+  .hub-ask-msg { max-width: 100%; }
 }
 /* Support 824 donate panel (owner direction 2026-11-06): the closing
    black-and-gold panel of the hub. Same visual language as the

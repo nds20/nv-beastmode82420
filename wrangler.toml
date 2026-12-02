@@ -16,6 +16,9 @@ name = "nv-beastmode82420"
 main = "worker/shield-entry.js"
 compatibility_date = "2026-09-01"
 
+# Dashboard-set variables and secrets survive deploys.
+keep_vars = true
+
 # The built storefront (frontend/dist). `run_worker_first` sends every
 # /api/* request to the Worker script before the asset store is
 # consulted, so API calls always reach the code (including
@@ -40,6 +43,13 @@ database_id = "51f2d1ee-e244-47ac-9fe6-fa03aa28361a"
 [[r2_buckets]]
 binding = "PRODUCT_PHOTOS"
 bucket_name = "beastmode82420-product-photos"
+
+# Workers AI — powers "Ask 824" (POST /api/ask, owner direction
+# 2026-12-02), the hub's AI assistant guarded by 824 Shield's AI
+# module (worker/shield/ai.js). No key to manage: the binding is the
+# credential, and the route answers 503 when it is absent.
+[ai]
+binding = "AI"
 
 # Admin credentials (BEASTMODE_ADMIN_USER / BEASTMODE_ADMIN_PASSWORD /
 # BEASTMODE_ADMIN_SECRET) are NOT set here. Add them as encrypted

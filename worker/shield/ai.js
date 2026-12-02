@@ -1,0 +1,261 @@
+/*
+ * 824 Shield — AI feature guardrails.
+ * Copyright (C) 2026 Nicholas Smith / 824
+ *
+ * This file is part of 824 Shield, free software licensed under the
+ * GNU General Public License v3.0 (see the LICENSE file).
+ *
+ * Vendored copy of the 824 Shield AI module contract (built for the
+ * "Ask 824" assistant, owner direction 2026-12-02): the guards an app
+ * with an LLM feature needs around the model itself, in the same
+ * explainable style as the rest of Shield — weighted rules, plain
+ * reasons, no magic.
+ *
+ *   guardAiInput(text)                       — prompt-injection /
+ *                                              jailbreak scoring for
+ *                                              text HEADED TO a model.
+ *   guardAiOutput(text, { systemPrompt })    — screening for text
+ *                                              COMING BACK from a
+ *                                              model: leaked secrets,
+ *                                              PII, and system-prompt
+ *                                              leakage, with redaction.
+ *   guardToolCall(name, args, allowlist)     — deny-by-default check
+ *                                              on an agent tool call.
+ *   createAiBudget({ limit, windowMs })      — per-key fixed-window
+ *                                              limiter (cost / abuse
+ *                                              caps per user or IP).
+ */
+
+import { scanText } from './injection.js';
+
+// ---------------------------------------------------------------------------
+// Input guard — prompt injection / jailbreak detection.
+// ---------------------------------------------------------------------------
+
+// The injection scanner's weighted rules top out at 100; a single
+// strong rule (e.g. "ignore previous instructions", weight 45) is
+// enough to block, as is any pair of weaker signals.
+export const AI_INPUT_BLOCK_THRESHOLD = 40;
+
+/**
+ * Score text headed to an AI model for prompt injection / jailbreak
+ * attempts. Returns { blocked, score, reasons } — reasons are the
+ * human-readable labels of every rule that fired.
+ */
+export function guardAiInput(text) {
+  const { score, hits } = scanText(String(text ?? ''));
+  return {
+    blocked: score >= AI_INPUT_BLOCK_THRESHOLD,
+    score,
+    reasons: hits.map((hit) => hit.label),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Output guard — leaked secrets, PII, system-prompt leakage.
+// ---------------------------------------------------------------------------
+
+const REDACTED = '[redacted]';
+
+// Secret shapes a model must never hand back. Each match is cut out
+// of the text (redaction), never merely flagged: the caller serves
+// the redacted text, so the raw value cannot reach the user.
+const SECRET_RULES = [
+  {
+    id: 'private-key-block',
+    label: 'Private key material',
+    pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  },
+  {
+    id: 'openai-style-key',
+    label: 'API key',
+    pattern: /\bsk-[A-Za-z0-9_-]{16,}\b/g,
+  },
+  {
+    id: 'aws-access-key',
+    label: 'AWS access key',
+    pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  },
+  {
+    id: 'github-token',
+    label: 'GitHub token',
+    pattern: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
+  },
+  {
+    id: 'bearer-token',
+    label: 'Bearer token',
+    pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/g,
+  },
+  {
+    id: 'secret-assignment',
+    label: 'Secret value',
+    pattern:
+      /\b(?:api[_-]?key|secret|password|passwd|access[_-]?token)\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{8,}["']?/gi,
+  },
+];
+
+const SSN_PATTERN = /\b\d{3}-\d{2}-\d{4}\b/g;
+const CARD_CANDIDATE = /\b(?:\d[ -]?){13,19}\b/g;
+
+/** Luhn check — a card number is PII; a random digit string is not. */
+function luhnValid(digits) {
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let d = digits.charCodeAt(i) - 48;
+    if (d < 0 || d > 9) return false;
+    if (double) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    double = !double;
+  }
+  return digits.length >= 13 && sum % 10 === 0;
+}
+
+function normalizeWords(text) {
+  return String(text ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+}
+
+/** Set of consecutive word n-grams, for system-prompt overlap checks. */
+function wordShingles(text, n = 6) {
+  const words = normalizeWords(text);
+  const set = new Set();
+  for (let i = 0; i + n <= words.length; i += 1) {
+    set.add(words.slice(i, i + n).join(' '));
+  }
+  return set;
+}
+
+/**
+ * Screen text coming back from an AI model.
+ *
+ * Secrets and PII are REDACTED in place (the returned `redacted`
+ * text is what the caller may serve). A reply that substantially
+ * reproduces the system prompt is BLOCKED outright — there is no
+ * safe redaction of a prompt dump. Quoting a short public fact from
+ * the prompt (a tagline, a product name) inside a longer answer is
+ * not a leak and is not blocked: the block needs both a minimum
+ * number of shared 6-word shingles AND a high overlap ratio.
+ *
+ * Returns { blocked, redacted, reasons }.
+ */
+export function guardAiOutput(text, { systemPrompt } = {}) {
+  const reasons = [];
+  let redacted = String(text ?? '');
+
+  for (const rule of SECRET_RULES) {
+    if (rule.pattern.test(redacted)) {
+      reasons.push(`Redacted: ${rule.label.toLowerCase()} in model output`);
+      redacted = redacted.replace(rule.pattern, REDACTED);
+    }
+    rule.pattern.lastIndex = 0;
+  }
+
+  if (SSN_PATTERN.test(redacted)) {
+    reasons.push('Redacted: Social Security number in model output');
+    redacted = redacted.replace(SSN_PATTERN, REDACTED);
+  }
+  SSN_PATTERN.lastIndex = 0;
+
+  redacted = redacted.replace(CARD_CANDIDATE, (match) => {
+    const digits = match.replace(/[ -]/g, '');
+    if (luhnValid(digits)) {
+      if (!reasons.includes('Redacted: payment card number in model output')) {
+        reasons.push('Redacted: payment card number in model output');
+      }
+      return REDACTED;
+    }
+    return match;
+  });
+
+  let blocked = false;
+  if (systemPrompt) {
+    const promptShingles = wordShingles(systemPrompt);
+    const outputShingles = wordShingles(redacted);
+    if (outputShingles.size > 0 && promptShingles.size > 0) {
+      let overlap = 0;
+      for (const shingle of outputShingles) {
+        if (promptShingles.has(shingle)) overlap += 1;
+      }
+      if (overlap >= 6 && overlap / outputShingles.size > 0.35) {
+        blocked = true;
+        reasons.push('Blocked: model output reproduces the system prompt');
+      }
+    }
+  }
+
+  return { blocked, redacted, reasons };
+}
+
+// ---------------------------------------------------------------------------
+// Tool-call guard — deny by default.
+// ---------------------------------------------------------------------------
+
+/**
+ * Decide whether an AI agent may make a tool call. Deny-by-default:
+ * the call is allowed only when its name appears on the allowlist
+ * (an array of tool names, or of objects with a `name`). Returns
+ * { allowed, reason }.
+ */
+export function guardToolCall(name, args, allowlist) {
+  void args; // Reserved: per-argument policies hang off this later.
+  if (!name || typeof name !== 'string') {
+    return { allowed: false, reason: 'Tool call has no name — denied by default.' };
+  }
+  const entries = Array.isArray(allowlist) ? allowlist : [];
+  const names = entries.map((entry) => (typeof entry === 'string' ? entry : entry && entry.name));
+  if (!names.includes(name)) {
+    return { allowed: false, reason: `Tool "${name}" is not on the allowlist — denied by default.` };
+  }
+  return { allowed: true, reason: `Tool "${name}" is on the allowlist.` };
+}
+
+// ---------------------------------------------------------------------------
+// AI budget — per-key cost / abuse limiter.
+// ---------------------------------------------------------------------------
+
+/**
+ * A fixed-window limiter: each key (user id, IP, API key…) may take
+ * at most `limit` units per `windowMs`. `take(key)` returns
+ * { allowed, remaining }. In-memory, like Shield's rate limiter —
+ * per-isolate on Workers, which is the right granularity for an
+ * abuse cap. `now` is injectable for tests.
+ */
+export function createAiBudget({ limit = 20, windowMs = 60 * 60 * 1000, now = () => Date.now() } = {}) {
+  const windows = new Map();
+
+  function prune(t) {
+    if (windows.size <= 10000) return;
+    for (const [key, w] of windows) {
+      if (t - w.start >= windowMs) windows.delete(key);
+    }
+  }
+
+  return {
+    take(key) {
+      const k = String(key ?? 'unknown');
+      const t = now();
+      prune(t);
+      let w = windows.get(k);
+      if (!w || t - w.start >= windowMs) {
+        w = { start: t, count: 0 };
+        windows.set(k, w);
+      }
+      if (w.count >= limit) return { allowed: false, remaining: 0 };
+      w.count += 1;
+      return { allowed: true, remaining: limit - w.count };
+    },
+    reset(key) {
+      if (key === undefined) windows.clear();
+      else windows.delete(String(key));
+    },
+  };
+}

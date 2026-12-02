@@ -171,16 +171,30 @@ function wordShingles(text, n = 6) {
   return set;
 }
 
+// System-prompt leak thresholds. The measure is COVERAGE: how much
+// of the WHOLE system prompt the output reproduces (shared shingles
+// divided by the prompt's shingle count) — never how much of the
+// answer matches prompt fragments. A faithful answer about one
+// product necessarily echoes that product's blurb, so most of a
+// short answer can match the prompt while covering only a few
+// percent of it; that is not a leak (live false positive, 2026-12-02:
+// "What is 824 Helix?" was replaced by the safe fallback). A real
+// dump reproduces most of the prompt and clears the coverage bar
+// easily. The shingle floor keeps a stray shared phrase — a tagline,
+// a product name — from ever counting as coverage on its own.
+const PROMPT_LEAK_MIN_SHINGLES = 6;
+const PROMPT_LEAK_COVERAGE = 0.35;
+
 /**
  * Screen text coming back from an AI model.
  *
  * Secrets and PII are REDACTED in place (the returned `redacted`
- * text is what the caller may serve). A reply that substantially
- * reproduces the system prompt is BLOCKED outright — there is no
- * safe redaction of a prompt dump. Quoting a short public fact from
- * the prompt (a tagline, a product name) inside a longer answer is
- * not a leak and is not blocked: the block needs both a minimum
- * number of shared 6-word shingles AND a high overlap ratio.
+ * text is what the caller may serve). A reply that reproduces a
+ * large share of the WHOLE system prompt is BLOCKED outright —
+ * there is no safe redaction of a prompt dump. The measure is
+ * coverage of the prompt (see PROMPT_LEAK_* above): echoing one
+ * section's wording, or quoting a short public fact like a tagline,
+ * covers only a few percent of the prompt and is not a leak.
  *
  * Returns { blocked, redacted, reasons }.
  */
@@ -222,7 +236,7 @@ export function guardAiOutput(text, { systemPrompt } = {}) {
       for (const shingle of outputShingles) {
         if (promptShingles.has(shingle)) overlap += 1;
       }
-      if (overlap >= 6 && overlap / outputShingles.size > 0.35) {
+      if (overlap >= PROMPT_LEAK_MIN_SHINGLES && overlap / promptShingles.size >= PROMPT_LEAK_COVERAGE) {
         blocked = true;
         reasons.push('Blocked: model output reproduces the system prompt');
       }

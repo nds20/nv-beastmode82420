@@ -8,7 +8,8 @@
 // Guest checkout is unchanged in every other way.
 
 import { handle, json } from './_lib/http.js';
-import { getProduct, createOrder, getCustomerTokenSecret } from './_lib/db.js';
+import { createOrder, getCustomerTokenSecret } from './_lib/db.js';
+import { getProductOnSale } from './_lib/sale.js';
 import { normalizeOrder } from './_lib/validate.js';
 import { quoteShipping } from './_lib/shipping.js';
 import { applyOrderInventory } from './_lib/inventory.js';
@@ -20,9 +21,14 @@ export const onRequestPost = handle(async ({ request, env }) => {
   // Shipping (2026-11-09): normalizeOrder re-quotes the buyer's chosen
   // service server-side via _lib/shipping.js — dormant (shipping 0)
   // until the USPS_* env vars are set.
+  // Checkout re-quotes from the SALE product (see _lib/sale.js):
+  // while the sitewide sale is on, the unit prices normalizeOrder
+  // stamps onto the order — and therefore the order record and the
+  // Stripe session built from it — are the discounted ones. Tax
+  // stays 10.2% on that discounted merchandise subtotal.
   const data = await normalizeOrder(
     body || {},
-    (id) => getProduct(env, id),
+    (id) => getProductOnSale(env, id),
     (entries, destZip) => quoteShipping(env, entries, destZip)
   );
 

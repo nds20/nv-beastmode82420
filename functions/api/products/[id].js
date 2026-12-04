@@ -4,11 +4,16 @@
 import { handle, json, fail } from '../_lib/http.js';
 import { requireAdmin } from '../_lib/auth.js';
 import { getProduct, updateProduct, removeProduct } from '../_lib/db.js';
+import { getProductOnSale } from '../_lib/sale.js';
 import { normalizeProduct } from '../_lib/validate.js';
 import { readProductInput, assertPhotoStorage, attachPhoto } from '../_lib/photos.js';
 
+// GET is the public product page — a selling surface, so it reads
+// through the sitewide sale (see _lib/sale.js). PUT/DELETE below
+// deliberately keep the RAW product: the update merges against the
+// stored price, never a discounted one.
 export const onRequestGet = handle(async ({ env, params }) => {
-  const product = await getProduct(env, params.id);
+  const product = await getProductOnSale(env, params.id);
   if (!product) fail(404, 'Product not found');
   return json(product);
 });

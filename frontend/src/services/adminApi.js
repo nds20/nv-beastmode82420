@@ -423,6 +423,28 @@ export async function declineAdminOffer(id) {
   return postJson(`/api/admin/offers/${id}/decline`, {});
 }
 
+/**
+ * The sitewide sale switch (GET /api/admin/sale): resolves to
+ * { salePercent, isDefault } — isDefault true while no value has
+ * ever been stored (the effective percent is then the code
+ * default, 50). See functions/api/_lib/sale.js.
+ */
+export async function fetchSalePercent() {
+  return adminFetch('/api/admin/sale');
+}
+
+/** Store the sitewide sale percent (PUT /api/admin/sale); 0 ends the sale. */
+export async function updateSalePercent(salePercent) {
+  return adminFetch(
+    '/api/admin/sale',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ salePercent }),
+    }
+  );
+}
+
 /** One order in full (GET /api/admin/orders/:id). */
 export async function fetchAdminOrder(id) {
   return adminFetch(`/api/admin/orders/${id}`);

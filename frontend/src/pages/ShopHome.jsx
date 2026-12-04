@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useProducts } from '../hooks/useProducts';
 import ProductCard from '../components/ProductCard';
+import SaleBanner from '../components/SaleBanner';
 
 // Shop 824 storefront landing — route "/shop". (The age-gate
 // overlay is applied by the shop layout in App.jsx.)
@@ -9,6 +10,7 @@ export default function ShopHome() {
 
   return (
     <main className="shell">
+      <SaleBanner products={products} />
       <section className="hero">
         <span className="kicker">Shop 824</span>
         <h1 className="shop-lockup">

@@ -109,6 +109,11 @@ class StubDB {
     this.state = { products: [], orders: [], offers: [] };
     this.alters = [];
     this.lastId = { products: 0, orders: 0, offers: 0 };
+    // Sitewide sale (2026-12-03, _lib/sale.js): this suite tests its
+    // own subject at LIST price, so the stub pins sale_percent to 0.
+    // The sale itself — default-on at 50, sale math end to end, and
+    // flipping the switch back off — is covered by test-sale.mjs.
+    this.settings = { sale_percent: '0' };
   }
 
   pragma(table) {
@@ -197,6 +202,10 @@ class StubDB {
       return { meta: { changes: 0 } };
     }
     if (/^CREATE TABLE IF NOT EXISTS offers/i.test(stmt)) return { meta: { changes: 0 } };
+    if (/^INSERT INTO app_settings/i.test(stmt)) {
+      this.settings[params[0]] = params[1];
+      return { meta: { changes: 1 } };
+    }
     if (/^INSERT INTO products/i.test(stmt)) return this.insertRow('products', stmt, params);
     if (/^INSERT INTO orders/i.test(stmt)) return this.insertRow('orders', stmt, params);
     if (/^INSERT INTO offers/i.test(stmt)) return this.insertRow('offers', stmt, params);
@@ -234,6 +243,10 @@ class StubDB {
   }
 
   first(stmt, params) {
+    if (/FROM app_settings/i.test(stmt)) {
+      const v = this.settings[params[0]];
+      return v === undefined ? null : { value: v };
+    }
     return this.selectRows(stmt, params)[0] || null;
   }
 

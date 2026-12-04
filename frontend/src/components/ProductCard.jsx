@@ -22,6 +22,12 @@ export default function ProductCard({ product }) {
   const [added, setAdded] = useState(false);
   const tile = Array.isArray(product.tile) ? product.tile : ['#374151', '#111827'];
   const tbd = product.price == null;
+  // Sitewide sale (2026-12-03): the API hands over the sale price
+  // as `price` and the stored price as `listPrice` while a sale is
+  // on — the card shows the sale price with the original struck
+  // through, plus the percent tag.
+  const onSale =
+    Number(product.salePercent) > 0 && product.listPrice != null && !tbd;
   const soldOut = isSoldOut(product);
   const lowStock = isLowStock(product);
   const sizes = Array.isArray(product.sizes) ? product.sizes : [];
@@ -59,7 +65,16 @@ export default function ProductCard({ product }) {
         {product.scent ? <p className="card-scent">Scent: {product.scent}</p> : null}
         {lowStock && <p className="stock-note">Only {product.stockQty} left</p>}
         <div className="card-footer">
-          <span className={`card-price${tbd ? ' tbd' : ''}`}>{priceLabel(product)}</span>
+          <span className={`card-price${tbd ? ' tbd' : ''}`}>
+            {priceLabel(product)}
+            {onSale && (
+              <>
+                {' '}
+                <s className="price-was">{money(product.listPrice)}</s>{' '}
+                <span className="sale-tag">{product.salePercent}% OFF</span>
+              </>
+            )}
+          </span>
           {sizes.length > 0 && !soldOut ? (
             <Link className="add-btn" to={`/shop/product/${product.id}`}>
               Pick a Size

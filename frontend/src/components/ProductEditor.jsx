@@ -126,7 +126,12 @@ function initialForm(product) {
     subtitle: asText(product.subtitle),
     category: product.category || CATEGORIES[0],
     type: asText(product.type),
-    price: asText(product.price),
+    // Sitewide sale (2026-12-03): the catalog list hands admins the
+    // SALE price as `price` while a sale is on — the editor must
+    // always edit the real stored price, which rides along as
+    // `listPrice`. Saving the sale price here would bake the
+    // discount into the product permanently.
+    price: asText(product.listPrice ?? product.price),
     brand: asText(product.brand),
     gender: product.gender || '',
     // Per-size prefill (2026-11-10): a per-size product's rows come

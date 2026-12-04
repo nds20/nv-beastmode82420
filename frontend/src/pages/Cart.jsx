@@ -57,6 +57,13 @@ export default function Cart() {
                     {item.size && <div className="cl-sub">Size: {item.size}</div>}
                     <div className={`cl-price${tbd ? ' tbd' : ''}`}>
                       {tbd ? 'Price TBD' : money(item.price * item.qty)}
+                      {!tbd && Number(item.salePercent) > 0 && item.listPrice != null && (
+                        <>
+                          {' '}
+                          <s className="price-was">{money(item.listPrice * item.qty)}</s>{' '}
+                          <span className="sale-tag">{item.salePercent}% OFF</span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className="cl-right">

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useProducts } from '../hooks/useProducts';
 import { useCart } from '../hooks/useCart';
-import { priceLabel } from '../components/ProductCard';
+import { priceLabel, money } from '../components/ProductCard';
 import {
   isSoldOut,
   isLowStock,
@@ -181,7 +181,16 @@ export default function ProductDetail() {
               <span className="pd-value">{categoryLabel(product.category)}</span>
             </div>
           </div>
-          <div className={`pd-price${tbd ? ' tbd' : ''}`}>{priceLabel(product)}</div>
+          <div className={`pd-price${tbd ? ' tbd' : ''}`}>
+            {priceLabel(product)}
+            {Number(product.salePercent) > 0 && product.listPrice != null && !tbd && (
+              <>
+                {' '}
+                <s className="price-was">{money(product.listPrice)}</s>{' '}
+                <span className="sale-tag">{product.salePercent}% OFF</span>
+              </>
+            )}
+          </div>
           {soldOut && <p className="stock-note">Sold out</p>}
           {lowStock && <p className="stock-note">Only {product.stockQty} left</p>}
           {noSizeLow && <p className="stock-note">Only {noSizeQty} left</p>}

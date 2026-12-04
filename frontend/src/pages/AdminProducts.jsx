@@ -227,7 +227,8 @@ export default function AdminProducts() {
                   </div>
                 </div>
                 <div>
-                  <div className="ord-id">{priceLabel(p)}</div>
+                  {/* Admin sees the STORED price (listPrice while a sale is on), never the sale price. */}
+                  <div className="ord-id">{priceLabel({ ...p, price: p.listPrice ?? p.price })}</div>
                 </div>
                 <div className="admin-order-actions">
                   <button

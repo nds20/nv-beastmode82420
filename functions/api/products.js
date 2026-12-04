@@ -3,11 +3,17 @@
 
 import { handle, json } from './_lib/http.js';
 import { requireAdmin } from './_lib/auth.js';
-import { listProducts, createProduct } from './_lib/db.js';
+import { createProduct } from './_lib/db.js';
+import { listProductsOnSale } from './_lib/sale.js';
 import { normalizeProduct } from './_lib/validate.js';
 import { readProductInput, assertPhotoStorage, attachPhoto } from './_lib/photos.js';
 
-export const onRequestGet = handle(async ({ env }) => json(await listProducts(env)));
+// The public list is a SELLING surface: while the sitewide sale is
+// on (see _lib/sale.js), prices arrive already discounted with the
+// stored price as listPrice. Admin writes below still return the
+// raw stored product from createProduct — an admin must never see
+// a discounted price as the product's real one.
+export const onRequestGet = handle(async ({ env }) => json(await listProductsOnSale(env)));
 
 export const onRequestPost = handle(async (context) => {
   await requireAdmin(context);

@@ -12,9 +12,11 @@ import {
   fetchAdminOrder,
   fetchAdminOrders,
   fetchAdminProducts,
+  fetchSalePercent,
   getAdminAuthSource,
   getAdminToken,
   markAdminOrderSeen,
+  updateSalePercent,
 } from '../services/adminApi';
 import { money, priceLabel } from '../components/ProductCard';
 
@@ -84,6 +86,15 @@ export default function AdminDashboard() {
   const [tempReveal, setTempReveal] = useState(null);
   const [copyNote, setCopyNote] = useState('');
   const [removeBusyName, setRemoveBusyName] = useState('');
+  // Storewide sale (2026-12-03): saleInfo is the GET /api/admin/sale
+  // payload ({ salePercent, isDefault }) once loaded; the input is
+  // a string while editing and is parsed on save. Saving reloads
+  // the catalog summary too, since storefront prices move with it.
+  const [saleInfo, setSaleInfo] = useState(null);
+  const [saleInput, setSaleInput] = useState('');
+  const [saleError, setSaleError] = useState('');
+  const [saleBusy, setSaleBusy] = useState(false);
+  const [saleSaved, setSaleSaved] = useState(false);
 
   const bounceToLogin = useCallback(() => {
     clearAdminToken();
@@ -143,6 +154,16 @@ export default function AdminDashboard() {
       })
       .catch((err) => {
         if (!cancelled) handleError(err, setOffersError);
+      });
+    fetchSalePercent()
+      .then((data) => {
+        if (!cancelled) {
+          setSaleInfo(data);
+          setSaleInput(String(data.salePercent));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) handleError(err, setSaleError);
       });
     // Owner-only: success fills the Admins section; ANY failure
     // (403 for co-admins above all) leaves it hidden — silently,
@@ -205,6 +226,33 @@ export default function AdminDashboard() {
       handleError(err, setOrdersError);
     } finally {
       setSeenBusyId(null);
+    }
+  };
+
+  // ----- Storewide sale handler ------------------------------------------------
+  const onSaveSale = async (event) => {
+    event.preventDefault();
+    const parsed = Number(saleInput);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
+      setSaleError('Enter a whole number between 0 and 100.');
+      return;
+    }
+    setSaleBusy(true);
+    setSaleError('');
+    setSaleSaved(false);
+    try {
+      const data = await updateSalePercent(parsed);
+      setSaleInfo({ salePercent: data.salePercent, isDefault: false });
+      setSaleInput(String(data.salePercent));
+      setSaleSaved(true);
+      // The catalog summary below reads storefront prices — reload
+      // it so what the admin sees matches what shoppers now pay.
+      const fresh = await fetchAdminProducts();
+      setProducts(Array.isArray(fresh) ? fresh : []);
+    } catch (err) {
+      handleError(err, setSaleError);
+    } finally {
+      setSaleBusy(false);
     }
   };
 
@@ -369,6 +417,47 @@ export default function AdminDashboard() {
           <div className="k">Products In Catalog</div>
         </div>
       </div>
+
+      <h2 className="section-title" style={{ marginTop: 44 }}>Storewide Sale</h2>
+      <p className="section-sub">
+        A percent off EVERY product, applied at checkout and on the
+        storefront. Product prices themselves are never changed — set
+        this back to 0 to end the sale and every original price
+        returns exactly as it was.
+        {saleInfo && saleInfo.isDefault && (
+          <> The current {saleInfo.salePercent}% is the built-in default (no value saved yet).</>
+        )}
+      </p>
+      {saleError && (
+        <p className="form-error" role="alert">
+          {saleError}
+        </p>
+      )}
+      {saleInfo === null && !saleError ? (
+        <p className="card-sub">Loading sale settings…</p>
+      ) : saleInfo ? (
+        <form className="sale-form" onSubmit={onSaveSale}>
+          <div className="field">
+            <label htmlFor="sale-percent">Percent off (0–100)</label>
+            <input
+              id="sale-percent"
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              value={saleInput}
+              onChange={(e) => {
+                setSaleInput(e.target.value);
+                setSaleSaved(false);
+              }}
+            />
+          </div>
+          <button className="btn" type="submit" disabled={saleBusy}>
+            {saleBusy ? 'Saving…' : 'Save sale'}
+          </button>
+          {saleSaved && <span className="sale-saved">Saved — the shop now charges {saleInfo.salePercent}% off.</span>}
+        </form>
+      ) : null}
 
       <h2 className="section-title">Orders</h2>
       {ordersError && (
@@ -652,7 +741,8 @@ export default function AdminDashboard() {
                   </div>
                 </div>
                 <div>
-                  <div className="ord-id">{priceLabel(p)}</div>
+                  {/* Admin sees the STORED price (listPrice while a sale is on), never the sale price. */}
+                  <div className="ord-id">{priceLabel({ ...p, price: p.listPrice ?? p.price })}</div>
                 </div>
               </div>
             );

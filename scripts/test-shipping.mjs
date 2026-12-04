@@ -92,6 +92,11 @@ class StubDB {
     this.products = [];
     this.orders = [];
     this.nextProductId = 1;
+    // Sitewide sale (2026-12-03, _lib/sale.js): this suite tests its
+    // own subject at LIST price, so the stub pins sale_percent to 0.
+    // The sale itself — default-on at 50, sale math end to end, and
+    // flipping the switch back off — is covered by test-sale.mjs.
+    this.settings = { sale_percent: '0' };
     this.nextOrderId = 1;
     this.alters = [];
     this.pragma = {
@@ -108,6 +113,10 @@ class StubDB {
   }
   async run(sql, params) {
     let m;
+    if (sql.startsWith('INSERT INTO app_settings')) {
+      this.settings[params[0]] = params[1];
+      return { meta: { changes: 1, last_row_id: 0 } };
+    }
     if ((m = sql.match(/ALTER TABLE (\w+) ADD COLUMN (\w+)/))) {
       this.pragma[m[1]].push(m[2]);
       this.alters.push(`${m[1]}.${m[2]}`);
@@ -157,6 +166,10 @@ class StubDB {
     return { meta: { changes: 0, last_row_id: 0 } };
   }
   async first(sql, params) {
+    if (sql.includes('FROM app_settings')) {
+      const v = this.settings[params[0]];
+      return v === undefined ? null : { value: v };
+    }
     if (sql.includes('FROM products')) {
       return this.products.find((r) => r.id === Number(params[0])) || null;
     }

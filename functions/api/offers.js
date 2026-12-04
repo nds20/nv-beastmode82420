@@ -12,7 +12,8 @@
 // docs/EMAIL.md — but the buyer still watches the offer here.)
 
 import { handle, json, fail } from './_lib/http.js';
-import { getProduct, createOffer } from './_lib/db.js';
+import { createOffer } from './_lib/db.js';
+import { getProductOnSale } from './_lib/sale.js';
 import { validateNewOffer, buyerOfferView, OFFER_TTL_MS } from './_lib/offers.js';
 import { sendOfferPlacedEmail } from './_lib/mail.js';
 
@@ -21,7 +22,11 @@ export const onRequestPost = handle(async ({ request, env }) => {
   const data = body && typeof body === 'object' ? body : {};
 
   const productId = data.productId !== undefined ? data.productId : data.id;
-  const product = await getProduct(env, productId);
+  // Offers validate against the LISTED price — while the sitewide
+  // sale is on, the listed price is the sale price (see
+  // _lib/sale.js), so an offer must beat the discounted price,
+  // exactly as it had to beat the list price before the sale.
+  const product = await getProductOnSale(env, productId);
   if (!product) fail(400, `Unknown product in offer (id: ${productId}).`);
 
   const offer = validateNewOffer(data, product);

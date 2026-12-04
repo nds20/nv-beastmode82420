@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useProducts } from '../hooks/useProducts';
 import ProductCard from '../components/ProductCard';
+import SaleBanner from '../components/SaleBanner';
 import UsedClothingDisclosure from '../components/UsedClothingDisclosure';
 import {
   SORT_OPTIONS,
@@ -119,6 +120,8 @@ export default function Products() {
       <div className="page-head">
         <h1 className="page-title">Shop Products</h1>
       </div>
+
+      <SaleBanner products={products} />
 
       <UsedClothingDisclosure />
 

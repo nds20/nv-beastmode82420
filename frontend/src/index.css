@@ -678,6 +678,10 @@ body::before {
   background: rgba(255, 255, 255, .05); border: 1px solid rgba(238, 201, 94, .35); color: #e9e5da;
 }
 .hub-ask-thinking { color: var(--muted); font-style: italic; }
+.hub-ask-tools {
+  display: block; margin-top: 8px;
+  font-size: 12.5px; letter-spacing: .4px; color: var(--muted);
+}
 .hub-ask-form { max-width: 640px; margin: 0 auto; text-align: left; }
 .hub-ask-label {
   display: block; font-size: 13px; font-weight: 700;

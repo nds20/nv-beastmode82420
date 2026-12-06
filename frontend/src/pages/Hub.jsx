@@ -308,6 +308,25 @@ function DonateSection() {
   );
 }
 
+// Friendly names for the live-data checks the Ask 824 agent can
+// run (Phase 1, 2026-12-06): when an answer used a tool, a small
+// note under it says what was checked. Tool names arrive in the
+// response's toolsUsed array; anything unrecognized is skipped.
+const ASK_TOOL_LABELS = {
+  get_site_health: 'site health',
+  list_products: 'catalog',
+  get_product: 'catalog',
+  search_helix_library: 'Helix Library',
+  get_sale_status: 'sale status',
+  list_public_products_viking: 'Viking Candles catalog',
+};
+
+function askToolNote(toolsUsed) {
+  if (!Array.isArray(toolsUsed)) return '';
+  const labels = [...new Set(toolsUsed.map((t) => ASK_TOOL_LABELS[t]).filter(Boolean))];
+  return labels.length > 0 ? `Checked live data: ${labels.join(', ')}` : '';
+}
+
 // Ask 824 (owner direction 2026-12-02): the hub's AI assistant and
 // the live proving ground for 824 Shield's AI guardrails — the API
 // (POST /api/ask) screens every question for prompt injection and
@@ -343,7 +362,10 @@ function AskSection() {
       if (!response.ok || !data.answer) {
         throw new Error(data.error || `Ask 824 could not answer just now (${response.status}). Please try again.`);
       }
-      setMessages((prev) => [...prev, { role: 'a', text: data.answer }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: 'a', text: data.answer, note: askToolNote(data.toolsUsed) },
+      ]);
     } catch (err) {
       setError(err.message || 'Ask 824 could not answer just now. Please try again.');
     } finally {
@@ -369,6 +391,7 @@ function AskSection() {
             {messages.map((m, i) => (
               <p key={i} className={m.role === 'q' ? 'hub-ask-msg hub-ask-msg-q' : 'hub-ask-msg hub-ask-msg-a'}>
                 {m.text}
+                {m.note && <span className="hub-ask-tools">{m.note}</span>}
               </p>
             ))}
             {busy && <p className="hub-ask-msg hub-ask-msg-a hub-ask-thinking">Thinking…</p>}

@@ -14,7 +14,7 @@
 //   Worker's runtime Variables and secrets.
 // ============================================================
 
-export const TURNSTILE_SITE_KEY = '';
+export const TURNSTILE_SITE_KEY = '0x4AAAAAAGlQS9iurWPOIi41';
 
 /** True when a site key has been configured and widgets should render. */
 export function turnstileConfigured() {

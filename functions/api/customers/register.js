@@ -26,7 +26,8 @@ export const onRequestPost = handle(async ({ request, env }) => {
   const turnstileOk = await verifyTurnstileToken(
     env,
     body && body.turnstileToken,
-    request.headers.get('CF-Connecting-IP') || undefined
+    request.headers.get('CF-Connecting-IP') || undefined,
+    { action: 'register' }
   );
   if (!turnstileOk) {
     return json({ error: 'Verification failed — please try again.' }, 403);

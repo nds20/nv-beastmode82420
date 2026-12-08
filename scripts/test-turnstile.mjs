@@ -15,8 +15,20 @@
 //   (d) the hub CSP carries the Turnstile allowance (script-src,
 //       frame-src, connect-src) with the rest of the policy intact,
 //       verified on a real response through the Shield entry
+//   (e) ARMED siteverify contract at the lib level: the result's
+//       action must match the surface's declared action and its
+//       hostname must be on our allowlist; tokens over 2048 chars
+//       are rejected before siteverify is called; transport
+//       failure and timeout fail closed; DORMANT still skips every
+//       check and never calls siteverify
+//   (f) the widget renders with the surface's action and resets
+//       after a spent token; both forms declare their action and
+//       pass the attempt counter (frontend source assertions, the
+//       house style for JSX)
 
+import { readFileSync } from 'node:fs';
 import { getRecoveryFailures } from '../functions/api/_lib/db.js';
+import { verifyTurnstileToken } from '../functions/api/_lib/turnstile.js';
 import { onRequestPost as registerPost } from '../functions/api/customers/register.js';
 import { onRequestPost as resetPost } from '../functions/api/admin/recovery/reset.js';
 import shieldEntry, { HUB_CONTENT_SECURITY_POLICY } from '../worker/shield-entry.js';
@@ -184,10 +196,13 @@ async function callReset(env, body) {
   return { status: res.status, data: await res.json().catch(() => ({})) };
 }
 
-// Siteverify stub: records calls, answers with the scripted success.
+// Siteverify stub: records calls, answers with the scripted result
+// (success + the action/hostname a real siteverify result carries).
 const realFetch = globalThis.fetch;
 let siteverifyCalls = [];
 let siteverifySuccess = true;
+let siteverifyAction = 'register';
+let siteverifyHostname = 'beastmode82420.com';
 function installFetchStub() {
   siteverifyCalls = [];
   globalThis.fetch = async (url, options = {}) => {
@@ -198,9 +213,14 @@ function installFetchStub() {
         secret: form.get('secret'),
         response: form.get('response'),
       });
-      return new Response(JSON.stringify({ success: siteverifySuccess }), {
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          success: siteverifySuccess,
+          action: siteverifyAction,
+          hostname: siteverifyHostname,
+        }),
+        { headers: { 'Content-Type': 'application/json' } }
+      );
     }
     throw new Error(`fetch stub: unexpected URL ${target}`);
   };
@@ -258,8 +278,10 @@ function restoreFetch() {
   const db = new StubDB();
   const env = baseEnv(db, { TURNSTILE_SECRET_KEY: SECRET });
 
+  siteverifyAction = 'register';
   const reg = await callRegister(env, { ...registerBody, turnstileToken: 'good-token' });
   check('(c) armed register, good token -> 201', reg.status === 201, `got ${reg.status}`);
+  siteverifyAction = 'recovery_reset';
   const reset = await callReset(env, { ...resetBody, turnstileToken: 'good-token-2' });
   check('(c) armed reset, good token -> 201', reset.status === 201, `got ${reset.status}`);
   check('(c) siteverify called twice', siteverifyCalls.length === 2, `${siteverifyCalls.length} calls`);
@@ -315,6 +337,105 @@ function restoreFetch() {
     served.includes('https://challenges.cloudflare.com'),
     served.slice(0, 120)
   );
+}
+
+// =====================================================================================
+// (e) Armed siteverify contract at the lib level: action + hostname
+// must match, oversized tokens die before the call, transport
+// failure and timeout fail closed — and DORMANT skips all of it.
+// =====================================================================================
+{
+  let contractCalls = 0;
+  let contractMode = 'ok';
+  let contractResult = { success: true, action: 'register', hostname: 'beastmode82420.com' };
+  globalThis.fetch = async (url, options = {}) => {
+    contractCalls += 1;
+    if (contractMode === 'throw') throw new Error('siteverify unreachable');
+    if (contractMode === 'hang') {
+      // Never answers; settles only when the caller's AbortSignal
+      // fires. The keep-alive timer exists because Node does not
+      // ref the AbortSignal.timeout timer on its own — without it
+      // the event loop drains before the abort lands.
+      return new Promise((_, reject) => {
+        const signal = options.signal;
+        if (!signal) return;
+        const keepAlive = setTimeout(() => {}, 60_000);
+        const onAbort = () => {
+          clearTimeout(keepAlive);
+          reject(signal.reason);
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    return new Response(JSON.stringify(contractResult), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  const armedEnv = { TURNSTILE_SECRET_KEY: SECRET };
+  const verify = (token, options) => verifyTurnstileToken(armedEnv, token, undefined, options);
+
+  contractResult = { success: true, action: 'register', hostname: 'beastmode82420.com' };
+  check('(e) correct action + hostname -> verified', (await verify('tok', { action: 'register' })) === true);
+
+  contractResult = { success: true, action: 'recovery_reset', hostname: 'beastmode82420.com' };
+  check('(e) wrong action -> rejected', (await verify('tok', { action: 'register' })) === false);
+  check('(e) matching recovery_reset action -> verified', (await verify('tok', { action: 'recovery_reset' })) === true);
+
+  contractResult = { success: true, action: 'register', hostname: 'evil.example.com' };
+  check('(e) foreign hostname -> rejected', (await verify('tok', { action: 'register' })) === false);
+
+  contractResult = { success: true, action: 'register', hostname: 'nv-beastmode82420.dp8t78cvgc.workers.dev' };
+  check('(e) workers.dev hostname -> verified', (await verify('tok', { action: 'register' })) === true);
+
+  contractResult = { success: true, hostname: 'beastmode82420.com' };
+  check('(e) result missing its action -> rejected', (await verify('tok', { action: 'register' })) === false);
+
+  contractResult = { success: true, action: 'register', hostname: 'beastmode82420.com' };
+  const callsBefore = contractCalls;
+  check('(e) token of 2049 chars -> rejected', (await verify('x'.repeat(2049), { action: 'register' })) === false);
+  check('(e) oversized token never reached siteverify', contractCalls === callsBefore, `${contractCalls - callsBefore} calls`);
+  check('(e) empty token -> rejected', (await verify('', { action: 'register' })) === false);
+  check('(e) non-string token -> rejected', (await verify(12345, { action: 'register' })) === false);
+  check('(e) token of exactly 2048 chars -> verified', (await verify('x'.repeat(2048), { action: 'register' })) === true);
+
+  contractMode = 'throw';
+  check('(e) siteverify transport failure -> rejected', (await verify('tok', { action: 'register' })) === false);
+  contractMode = 'hang';
+  check(
+    '(e) siteverify timeout -> rejected',
+    (await verify('tok', { action: 'register', timeoutMs: 25 })) === false
+  );
+  contractMode = 'ok';
+
+  const dormantCallsBefore = contractCalls;
+  check(
+    '(e) dormant ignores oversized token + action entirely',
+    (await verifyTurnstileToken({}, 'x'.repeat(3000), undefined, { action: 'register' })) === true
+  );
+  check('(e) dormant never called siteverify', contractCalls === dormantCallsBefore, `${contractCalls - dormantCallsBefore} calls`);
+  restoreFetch();
+}
+
+// =====================================================================================
+// (f) Frontend: the widget renders with the surface's action and
+// resets after a spent token; both forms declare their action and
+// hand the widget their attempt counter (source assertions).
+// =====================================================================================
+{
+  const readSrc = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  const widget = readSrc('frontend/src/components/TurnstileWidget.jsx');
+  const registerPage = readSrc('frontend/src/pages/Register.jsx');
+  const forgotPage = readSrc('frontend/src/pages/AdminForgot.jsx');
+  check('(f) widget passes action into the render options', widget.includes('{ action }'));
+  check('(f) widget resets itself after a spent token', widget.includes('.reset('));
+  check('(f) register form declares action="register"', registerPage.includes('action="register"'));
+  check('(f) register form passes its attempt counter', registerPage.includes('attempt={turnstileAttempt}'));
+  check('(f) forgot form declares action="recovery_reset"', forgotPage.includes('action="recovery_reset"'));
+  check('(f) forgot form passes its attempt counter', forgotPage.includes('attempt={turnstileAttempt}'));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

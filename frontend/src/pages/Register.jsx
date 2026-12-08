@@ -15,6 +15,7 @@ export default function Register() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
   const [error, setError] = useState('');
 
   const submit = async (e) => {
@@ -25,6 +26,11 @@ export default function Register() {
       navigate('/shop');
     } catch (err) {
       setError(err.message);
+    } finally {
+      // The submitted Turnstile token is single-use and now spent;
+      // bump the attempt so the widget resets and issues a fresh
+      // one for the next try (on success we navigate away anyway).
+      setTurnstileAttempt((n) => n + 1);
     }
   };
 
@@ -66,7 +72,7 @@ export default function Register() {
             required
           />
         </div>
-        <TurnstileWidget onToken={setTurnstileToken} />
+        <TurnstileWidget onToken={setTurnstileToken} action="register" attempt={turnstileAttempt} />
         {error && (
           <p className="form-error" role="alert">
             {error}

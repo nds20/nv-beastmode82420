@@ -8,6 +8,17 @@ import { TURNSTILE_SITE_KEY, turnstileConfigured } from '../lib/turnstile';
 // is set, the widget appears and reports its token via onToken
 // ('' again when the token expires or errors, so a stale token is
 // never submitted).
+//
+// `action` is the surface's declared action ('register',
+// 'recovery_reset'); the server requires the siteverify result to
+// carry the same action, so a token minted for another surface
+// cannot be replayed here.
+//
+// Tokens are SINGLE-USE: once a token has been submitted it can
+// never verify again. The owning form bumps `attempt` after every
+// submission attempt that leaves the page mounted, and this widget
+// then resets itself — discarding the spent token (onToken(''))
+// and issuing a fresh challenge whose callback delivers a new one.
 
 const API_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
@@ -28,20 +39,21 @@ function loadTurnstileApi() {
   return apiPromise;
 }
 
-export default function TurnstileWidget({ onToken }) {
+export default function TurnstileWidget({ onToken, action, attempt = 0 }) {
   const holderRef = useRef(null);
+  const widgetIdRef = useRef(null);
   const callbackRef = useRef(onToken);
   callbackRef.current = onToken;
 
   useEffect(() => {
     if (!turnstileConfigured()) return undefined;
-    let widgetId = null;
     let cancelled = false;
     loadTurnstileApi()
       .then((turnstile) => {
         if (cancelled || !turnstile || !holderRef.current) return;
-        widgetId = turnstile.render(holderRef.current, {
+        widgetIdRef.current = turnstile.render(holderRef.current, {
           sitekey: TURNSTILE_SITE_KEY,
+          ...(action ? { action } : {}),
           callback: (token) => callbackRef.current(token),
           'expired-callback': () => callbackRef.current(''),
           'error-callback': () => callbackRef.current(''),
@@ -54,15 +66,33 @@ export default function TurnstileWidget({ onToken }) {
       });
     return () => {
       cancelled = true;
-      if (widgetId !== null && window.turnstile) {
+      if (widgetIdRef.current !== null && window.turnstile) {
         try {
-          window.turnstile.remove(widgetId);
+          window.turnstile.remove(widgetIdRef.current);
         } catch {
           // Already gone — nothing to clean up.
         }
+        widgetIdRef.current = null;
       }
     };
-  }, []);
+  }, [action]);
+
+  // A submission attempt finished while the form stayed mounted:
+  // the token it carried is spent. Clear it and reset the widget
+  // so the next attempt carries a fresh token.
+  const prevAttemptRef = useRef(attempt);
+  useEffect(() => {
+    if (attempt === prevAttemptRef.current) return;
+    prevAttemptRef.current = attempt;
+    callbackRef.current('');
+    if (widgetIdRef.current !== null && window.turnstile) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+      } catch {
+        // Widget already gone — the cleared token is what matters.
+      }
+    }
+  }, [attempt]);
 
   if (!turnstileConfigured()) return null;
   return <div className="turnstile-wrap" ref={holderRef} />;

@@ -22,6 +22,7 @@ export default function AdminForgot() {
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -53,6 +54,10 @@ export default function AdminForgot() {
       setError(err.message);
     } finally {
       setLoading(false);
+      // The submitted Turnstile token is single-use and now spent;
+      // bump the attempt so the widget resets and issues a fresh
+      // one for the next try.
+      setTurnstileAttempt((n) => n + 1);
     }
   };
 
@@ -108,7 +113,7 @@ export default function AdminForgot() {
           onChange={(e) => setConfirm(e.target.value)}
           required
         />
-        <TurnstileWidget onToken={setTurnstileToken} />
+        <TurnstileWidget onToken={setTurnstileToken} action="recovery_reset" attempt={turnstileAttempt} />
         {error && (
           <p className="form-error" role="alert">
             {error}

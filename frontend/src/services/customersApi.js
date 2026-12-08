@@ -71,8 +71,13 @@ function postJson(path, body) {
 }
 
 /** Register a new customer account. Resolves to { token, expiresAt, customer }. */
-export async function registerCustomer(name, email, password) {
-  const data = await postJson('/api/customers/register', { name, email, password });
+export async function registerCustomer(name, email, password, turnstileToken) {
+  const data = await postJson('/api/customers/register', {
+    name,
+    email,
+    password,
+    ...(turnstileToken ? { turnstileToken } : {}),
+  });
   if (data.token) setCustomerToken(data.token);
   return data;
 }
@@ -82,6 +87,52 @@ export async function loginCustomer(email, password) {
   const data = await postJson('/api/customers/login', { email, password });
   if (data.token) setCustomerToken(data.token);
   return data;
+}
+
+// ----- Two-factor authentication (2026-12-07, opt-in) -------------------------
+//
+//   POST /api/customers/login/verify-totp   { challenge, code } ->
+//          the session (the login route answered a correct password
+//          with { totpRequired, challenge } instead of one)
+//   GET  /api/customers/totp/status         -> { enabled }
+//   POST /api/customers/totp/setup          -> { secret, otpauthUri }
+//   POST /api/customers/totp/activate       { secret, code } ->
+//          { enabled, backupCodes } — the codes' one showing
+//   POST /api/customers/totp/disable        { password, code }
+
+/** Trade a login challenge + code for the session; stores the token. */
+export async function verifyCustomerTotp(challenge, code) {
+  const data = await postJson('/api/customers/login/verify-totp', { challenge, code });
+  if (data.token) setCustomerToken(data.token);
+  return data;
+}
+
+function authedPostJson(path, body) {
+  return customerFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authedHeaders() },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Is two-factor on for the signed-in customer? */
+export async function fetchCustomerTotpStatus() {
+  return customerFetch('/api/customers/totp/status', { headers: authedHeaders() });
+}
+
+/** Begin enrollment: { secret, otpauthUri } for the authenticator app. */
+export async function setupCustomerTotp() {
+  return authedPostJson('/api/customers/totp/setup', {});
+}
+
+/** Finish enrollment; resolves to { enabled, backupCodes } — shown once. */
+export async function activateCustomerTotp(secret, code) {
+  return authedPostJson('/api/customers/totp/activate', { secret, code });
+}
+
+/** Turn two-factor off (demands the password AND a live code). */
+export async function disableCustomerTotp(password, code) {
+  return authedPostJson('/api/customers/totp/disable', { password, code });
 }
 
 function authedHeaders() {

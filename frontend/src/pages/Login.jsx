@@ -1,17 +1,35 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { fetchCustomerOrders } from '../services/customersApi';
+import {
+  fetchCustomerOrders,
+  fetchCustomerTotpStatus,
+  setupCustomerTotp,
+  activateCustomerTotp,
+  disableCustomerTotp,
+} from '../services/customersApi';
 import { money } from '../components/ProductCard';
+import TwoFactorSettings from '../components/TwoFactorSettings';
+
+const CUSTOMER_TOTP_API = {
+  fetchStatus: fetchCustomerTotpStatus,
+  setup: setupCustomerTotp,
+  activate: activateCustomerTotp,
+  disable: disableCustomerTotp,
+};
 
 // Sign in — route "/shop/login". When already signed in this page is
 // the account view: profile, the customer's orders (from
-// GET /api/customers/orders), and sign-out.
+// GET /api/customers/orders), two-factor settings, and sign-out.
+// A 2FA-on account's sign-in detours through a code step between
+// the password form and this view (AuthContext parks the challenge).
 export default function Login() {
-  const { user, login, logout, loading } = useAuth();
+  const { user, login, logout, loading, totpChallenge, completeTotpLogin, cancelTotpLogin } =
+    useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [orders, setOrders] = useState(null);
   const [ordersError, setOrdersError] = useState('');
@@ -59,6 +77,11 @@ export default function Login() {
           </div>
 
           <h2 className="section-title" style={{ fontSize: 30, marginTop: 34 }}>
+            Two-Factor Authentication
+          </h2>
+          <TwoFactorSettings api={CUSTOMER_TOTP_API} idPrefix="customerTotp" />
+
+          <h2 className="section-title" style={{ fontSize: 30, marginTop: 34 }}>
             Your Orders
           </h2>
           {ordersError && <p className="form-error">{ordersError}</p>}
@@ -101,12 +124,76 @@ export default function Login() {
     e.preventDefault();
     setError('');
     try {
-      await login(email, password);
+      const result = await login(email, password);
+      // A 2FA-on account parks here: the code step below renders
+      // while the challenge is parked; everyone else goes straight
+      // through, exactly as before.
+      if (!result || !result.totpRequired) navigate('/shop');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const submitCode = async (e) => {
+    e.preventDefault();
+    setError('');
+    try {
+      await completeTotpLogin(code.trim());
+      setCode('');
       navigate('/shop');
     } catch (err) {
       setError(err.message);
     }
   };
+
+  if (totpChallenge && !user) {
+    return (
+      <main className="shell">
+        <div className="page-head">
+          <h1 className="page-title">Two-Factor Check</h1>
+        </div>
+        <form className="form-card" onSubmit={submitCode}>
+          <p className="card-sub">
+            Your password checked out. Enter the 6-digit code from
+            your authenticator app — or one of your backup codes — to
+            finish signing in.
+          </p>
+          <div className="field">
+            <label htmlFor="loginTotpCode">Code</label>
+            <input
+              id="loginTotpCode"
+              inputMode="text"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+            />
+          </div>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="btn-green" type="submit" disabled={loading}>
+            {loading ? 'Checking…' : 'Verify & Sign In'}
+          </button>
+          <p className="form-switch">
+            <a
+              href="#back"
+              onClick={(e) => {
+                e.preventDefault();
+                setCode('');
+                setError('');
+                cancelTotpLogin();
+              }}
+            >
+              Back to sign in
+            </a>
+          </p>
+        </form>
+      </main>
+    );
+  }
 
   return (
     <main className="shell">

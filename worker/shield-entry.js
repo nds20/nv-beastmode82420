@@ -19,6 +19,22 @@ import { Shield } from './shield/guard.js';
 import { applySecurityHeaders } from './shield/headers.js';
 import { logError } from '../functions/api/_lib/errorLog.js';
 
+// The hub's Content-Security-Policy: Shield's strict default with
+// ONE scoped allowance for Cloudflare Turnstile (2026-12-07) — the
+// widget's script, frame and API calls live on
+// https://challenges.cloudflare.com, so that origin joins
+// script-src and connect-src, and frame-src names it (frame-src
+// otherwise falls back to default-src 'self'). Every other
+// directive is byte-identical to the Shield default; the Shield
+// library itself (./shield/headers.js) is untouched. Exported for
+// the test suites.
+export const HUB_CONTENT_SECURITY_POLICY =
+  "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; " +
+  "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; " +
+  "connect-src 'self' https://challenges.cloudflare.com; " +
+  "frame-src https://challenges.cloudflare.com; " +
+  "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
 const shield = new Shield({
   // Generous for real storefront traffic (pages fan out into many
   // asset and API calls); floods still drain the bucket and block.
@@ -87,9 +103,9 @@ async function shieldedFetch(request, env, ctx) {
   if (decision.action === 'challenge') {
     const flagged = new Response(response.body, response);
     flagged.headers.set('X-824-Shield', 'challenge');
-    return applySecurityHeaders(flagged);
+    return applySecurityHeaders(flagged, { contentSecurityPolicy: HUB_CONTENT_SECURITY_POLICY });
   }
-  return applySecurityHeaders(response);
+  return applySecurityHeaders(response, { contentSecurityPolicy: HUB_CONTENT_SECURITY_POLICY });
 }
 
 export default { ...appWorker, fetch: shieldedFetch };

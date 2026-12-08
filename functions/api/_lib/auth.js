@@ -133,6 +133,10 @@ export async function verifyToken(env, token) {
   try {
     const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(body)));
     if (!payload.sub || !payload.exp || payload.exp < Date.now()) return null;
+    // Session payloads carry no `kind`. Anything WITH one is a
+    // different token family (a TOTP challenge, below) and must
+    // never be accepted as a session.
+    if (payload.kind) return null;
     return payload;
   } catch {
     return null;
@@ -149,6 +153,69 @@ export async function requireAdmin(context) {
   const [scheme, token] = header.split(' ');
   const payload = scheme === 'Bearer' ? await verifyToken(context.env, token) : null;
   if (!payload) fail(401, 'Admin authentication required');
+  return payload;
+}
+
+// ----- TOTP login challenges (two-factor, 2026-12-07) --------------------------
+// When a stored admin account has two-factor on, a correct password
+// does NOT mint a session. It mints one of these: a 5-minute signed
+// challenge (same HMAC machinery as the session token, same key)
+// whose payload carries kind: 'totp-challenge'. The verify endpoint
+// trades a valid challenge + a valid code for the real session.
+// verifyToken above refuses any payload with a `kind`, so a
+// challenge can never be spent as a session token anywhere else.
+
+const TOTP_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+export const TOTP_CHALLENGE_KIND = 'totp-challenge';
+
+async function signPayload(env, payload) {
+  const body = base64urlEncode(encoder.encode(JSON.stringify(payload)));
+  const key = await hmacKey(signingKey(env), ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(body));
+  return `${body}.${base64urlEncode(new Uint8Array(signature))}`;
+}
+
+async function verifySignedPayload(env, token) {
+  if (!token || typeof token !== 'string') return null;
+  const [body, signature] = token.split('.');
+  if (!body || !signature) return null;
+  let valid = false;
+  try {
+    const key = await hmacKey(signingKey(env), ['verify']);
+    valid = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      base64urlDecode(signature),
+      encoder.encode(body)
+    );
+  } catch {
+    return null;
+  }
+  if (!valid) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(base64urlDecode(body)));
+  } catch {
+    return null;
+  }
+}
+
+/** Mint the 5-minute challenge a password-verified admin trades in. */
+export async function issueAdminTotpChallenge(env, username) {
+  const payload = {
+    sub: String(username),
+    kind: TOTP_CHALLENGE_KIND,
+    exp: Date.now() + TOTP_CHALLENGE_TTL_MS,
+  };
+  const challenge = await signPayload(env, payload);
+  return { challenge, expiresAt: new Date(payload.exp).toISOString() };
+}
+
+/** The challenge's payload when signature, kind and expiry all check out. */
+export async function verifyAdminTotpChallenge(env, token) {
+  const payload = await verifySignedPayload(env, token);
+  if (!payload) return null;
+  if (payload.kind !== TOTP_CHALLENGE_KIND || !payload.sub) return null;
+  if (!payload.exp || payload.exp < Date.now()) return null;
   return payload;
 }
 
@@ -245,6 +312,57 @@ export async function verifyCustomerToken(token, secret) {
   try {
     const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(body)));
     if (payload.kind !== 'customer' || !payload.sub) return null;
+    if (!payload.exp || payload.exp < Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+// ----- Customer TOTP login challenges ------------------------------------------
+// The customer twin of the admin challenge above: same 5-minute
+// shape, but signed with the CUSTOMER key (the per-database secret),
+// so the two audiences' challenges never cross. verifyCustomerToken
+// requires kind: 'customer', so a challenge (kind: 'totp-challenge')
+// is already refused as a session there.
+
+/** Mint the 5-minute challenge a password-verified customer trades in. */
+export async function issueCustomerTotpChallenge(customerId, secret) {
+  const payload = {
+    sub: String(customerId),
+    kind: TOTP_CHALLENGE_KIND,
+    exp: Date.now() + TOTP_CHALLENGE_TTL_MS,
+  };
+  const body = base64urlEncode(encoder.encode(JSON.stringify(payload)));
+  const key = await hmacKey(customerSigningKey(secret), ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(body));
+  return {
+    challenge: `${body}.${base64urlEncode(new Uint8Array(signature))}`,
+    expiresAt: new Date(payload.exp).toISOString(),
+  };
+}
+
+/** The challenge's payload when signature, kind and expiry all check out. */
+export async function verifyCustomerTotpChallenge(token, secret) {
+  if (!token || typeof token !== 'string') return null;
+  const [body, signature] = token.split('.');
+  if (!body || !signature) return null;
+  let valid = false;
+  try {
+    const key = await hmacKey(customerSigningKey(secret), ['verify']);
+    valid = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      base64urlDecode(signature),
+      encoder.encode(body)
+    );
+  } catch {
+    return null;
+  }
+  if (!valid) return null;
+  try {
+    const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(body)));
+    if (payload.kind !== TOTP_CHALLENGE_KIND || !payload.sub) return null;
     if (!payload.exp || payload.exp < Date.now()) return null;
     return payload;
   } catch {

@@ -31,9 +31,19 @@
 //   POST   /api/stripe/webhook                                  (Stripe-signed)
 //   POST   /api/customers/register
 //   POST   /api/customers/login
+//   POST   /api/customers/login/verify-totp          (2FA second step)
 //   GET    /api/customers/me                                          (customer)
 //   GET    /api/customers/orders                                      (customer)
+//   GET    /api/customers/totp/status                (customer, 2FA settings)
+//   POST   /api/customers/totp/setup                 (customer, 2FA settings)
+//   POST   /api/customers/totp/activate              (customer, 2FA settings)
+//   POST   /api/customers/totp/disable               (customer, 2FA settings)
 //   POST   /api/admin/login
+//   POST   /api/admin/login/verify-totp              (2FA second step)
+//   GET    /api/admin/accounts/totp/status           (admin, 2FA settings)
+//   POST   /api/admin/accounts/totp/setup            (admin, 2FA settings)
+//   POST   /api/admin/accounts/totp/activate         (admin, 2FA settings)
+//   POST   /api/admin/accounts/totp/disable          (admin, 2FA settings)
 //   GET    /api/admin/setup-status
 //   POST   /api/admin/setup
 //   POST   /api/admin/recovery/reset
@@ -87,9 +97,19 @@ import { onRequestGet as donateStats } from '../functions/api/donate/stats.js';
 import { onRequestPost as stripeWebhook } from '../functions/api/stripe/webhook.js';
 import { onRequestPost as customerRegister } from '../functions/api/customers/register.js';
 import { onRequestPost as customerLogin } from '../functions/api/customers/login.js';
+import { onRequestPost as customerVerifyTotp } from '../functions/api/customers/login/verify-totp.js';
 import { onRequestGet as customerMe } from '../functions/api/customers/me.js';
 import { onRequestGet as customerOrders } from '../functions/api/customers/orders.js';
+import { onRequestGet as customerTotpStatus } from '../functions/api/customers/totp/status.js';
+import { onRequestPost as customerTotpSetup } from '../functions/api/customers/totp/setup.js';
+import { onRequestPost as customerTotpActivate } from '../functions/api/customers/totp/activate.js';
+import { onRequestPost as customerTotpDisable } from '../functions/api/customers/totp/disable.js';
 import { onRequestPost as adminLogin } from '../functions/api/admin/login.js';
+import { onRequestPost as adminVerifyTotp } from '../functions/api/admin/login/verify-totp.js';
+import { onRequestGet as adminTotpStatus } from '../functions/api/admin/accounts/totp/status.js';
+import { onRequestPost as adminTotpSetup } from '../functions/api/admin/accounts/totp/setup.js';
+import { onRequestPost as adminTotpActivate } from '../functions/api/admin/accounts/totp/activate.js';
+import { onRequestPost as adminTotpDisable } from '../functions/api/admin/accounts/totp/disable.js';
 import { onRequestGet as adminSetupStatus } from '../functions/api/admin/setup-status.js';
 import { onRequestPost as adminSetup } from '../functions/api/admin/setup.js';
 import { onRequestPost as adminRecoveryReset } from '../functions/api/admin/recovery/reset.js';
@@ -152,9 +172,21 @@ const ROUTES = [
   { parts: ['api', 'stripe', 'webhook'], handlers: { POST: stripeWebhook } },
   { parts: ['api', 'customers', 'register'], handlers: { POST: customerRegister } },
   { parts: ['api', 'customers', 'login'], handlers: { POST: customerLogin } },
+  { parts: ['api', 'customers', 'login', 'verify-totp'], handlers: { POST: customerVerifyTotp } },
   { parts: ['api', 'customers', 'me'], handlers: { GET: customerMe } },
   { parts: ['api', 'customers', 'orders'], handlers: { GET: customerOrders } },
+  { parts: ['api', 'customers', 'totp', 'status'], handlers: { GET: customerTotpStatus } },
+  { parts: ['api', 'customers', 'totp', 'setup'], handlers: { POST: customerTotpSetup } },
+  { parts: ['api', 'customers', 'totp', 'activate'], handlers: { POST: customerTotpActivate } },
+  { parts: ['api', 'customers', 'totp', 'disable'], handlers: { POST: customerTotpDisable } },
   { parts: ['api', 'admin', 'login'], handlers: { POST: adminLogin } },
+  { parts: ['api', 'admin', 'login', 'verify-totp'], handlers: { POST: adminVerifyTotp } },
+  // Two-factor settings (2026-12-07): 5-segment literals — they can
+  // never collide with the 4-segment ':username' route below.
+  { parts: ['api', 'admin', 'accounts', 'totp', 'status'], handlers: { GET: adminTotpStatus } },
+  { parts: ['api', 'admin', 'accounts', 'totp', 'setup'], handlers: { POST: adminTotpSetup } },
+  { parts: ['api', 'admin', 'accounts', 'totp', 'activate'], handlers: { POST: adminTotpActivate } },
+  { parts: ['api', 'admin', 'accounts', 'totp', 'disable'], handlers: { POST: adminTotpDisable } },
   { parts: ['api', 'admin', 'setup-status'], handlers: { GET: adminSetupStatus } },
   { parts: ['api', 'admin', 'setup'], handlers: { POST: adminSetup } },
   { parts: ['api', 'admin', 'recovery', 'reset'], handlers: { POST: adminRecoveryReset } },

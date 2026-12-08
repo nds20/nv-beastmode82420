@@ -1,23 +1,27 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import TurnstileWidget from '../components/TurnstileWidget';
 
 // Create account — route "/shop/register". Real registration against
 // POST /api/customers/register (name, valid email, password ≥ 8 chars;
-// duplicate emails get a 409 the API explains).
+// duplicate emails get a 409 the API explains). The Turnstile
+// widget renders only when a site key is configured
+// (lib/turnstile.js); until then this form is unchanged.
 export default function Register() {
   const { signup, loading } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [error, setError] = useState('');
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
     try {
-      await signup(name.trim(), email.trim(), password);
+      await signup(name.trim(), email.trim(), password, turnstileToken || undefined);
       navigate('/shop');
     } catch (err) {
       setError(err.message);
@@ -62,6 +66,7 @@ export default function Register() {
             required
           />
         </div>
+        <TurnstileWidget onToken={setTurnstileToken} />
         {error && (
           <p className="form-error" role="alert">
             {error}

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   adminLogin,
   adminSetup,
+  adminVerifyTotp,
   fetchSetupStatus,
   getAdminMustChange,
   getAdminToken,
@@ -26,7 +27,9 @@ import PasswordField from '../components/PasswordField';
 // recovery page ("/shop/admin/forgot" — see docs/ADMIN_RECOVERY.md).
 // A login that reports mustChangePassword (a co-admin still on her
 // temporary password — see docs/ADMINS.md) routes to the
-// set-password page instead of the dashboard.
+// set-password page instead of the dashboard. A login on a 2FA-on
+// stored account reports totpRequired instead and detours through
+// the code step rendered below (docs/TWO_FACTOR.md).
 export default function AdminLogin() {
   const navigate = useNavigate();
   const [mode, setMode] = useState('login');
@@ -36,6 +39,11 @@ export default function AdminLogin() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState(null);
+  // Two-factor second step (2026-12-07): a correct password on a
+  // 2FA-on stored account returns a challenge instead of a session;
+  // while `challenge` is set this page shows the code form.
+  const [challenge, setChallenge] = useState('');
+  const [code, setCode] = useState('');
 
   // Already holding a token? Straight to the dashboard — it will
   // bounce back here if the token turns out to be expired. A session
@@ -79,6 +87,14 @@ export default function AdminLogin() {
       } else {
         data = await adminLogin(username.trim(), password);
       }
+      // Two-factor: no session yet — show the code step. The
+      // challenge expires in 5 minutes; signing in again mints a
+      // fresh one.
+      if (data && data.totpRequired && data.challenge) {
+        setChallenge(data.challenge);
+        setPassword('');
+        return;
+      }
       // A stored account still on its temporary password sets its
       // own before landing on the dashboard (multi-admin, 2026-11-09).
       navigate(data && data.mustChangePassword ? '/shop/admin/set-password' : '/shop/admin', {
@@ -91,7 +107,75 @@ export default function AdminLogin() {
     }
   };
 
+  const submitCode = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const data = await adminVerifyTotp(challenge, code.trim());
+      setChallenge('');
+      setCode('');
+      navigate(data && data.mustChangePassword ? '/shop/admin/set-password' : '/shop/admin', {
+        replace: true,
+      });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const isSetup = mode === 'setup';
+
+  if (challenge) {
+    return (
+      <main className="shell">
+        <div className="page-head">
+          <p className="kicker">824 BeastMode L.L.C.</p>
+          <h1 className="page-title">Two-Factor Check</h1>
+        </div>
+        <form className="form-card" onSubmit={submitCode}>
+          <p className="card-sub">
+            Your password checked out. Enter the 6-digit code from
+            your authenticator app — or one of your backup codes — to
+            finish signing in.
+          </p>
+          <div className="field">
+            <label htmlFor="adminTotpCode">Code</label>
+            <input
+              id="adminTotpCode"
+              inputMode="text"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+            />
+          </div>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="btn-green" type="submit" disabled={loading}>
+            {loading ? 'Checking…' : 'Verify & Sign In'}
+          </button>
+          <p className="form-switch">
+            <a
+              href="#back"
+              onClick={(e) => {
+                e.preventDefault();
+                setChallenge('');
+                setCode('');
+                setError('');
+              }}
+            >
+              Back to sign in
+            </a>
+          </p>
+        </form>
+      </main>
+    );
+  }
 
   return (
     <main className="shell">

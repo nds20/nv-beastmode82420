@@ -10,12 +10,27 @@
 import { handle, json } from '../_lib/http.js';
 import { issueCustomerToken } from '../_lib/auth.js';
 import { findCustomerByEmail, createCustomer, getCustomerTokenSecret } from '../_lib/db.js';
+import { verifyTurnstileToken } from '../_lib/turnstile.js';
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const onRequestPost = handle(async ({ request, env }) => {
   const body = await request.json().catch(() => ({}));
   const { name, email, password } = body || {};
+
+  // Turnstile (2026-12-07): dormant until TURNSTILE_SECRET_KEY is
+  // configured (see _lib/turnstile.js) — while dormant this call
+  // always passes and registration behaves exactly as before. Once
+  // armed, a missing/failed token is one generic 403 before any
+  // account work happens.
+  const turnstileOk = await verifyTurnstileToken(
+    env,
+    body && body.turnstileToken,
+    request.headers.get('CF-Connecting-IP') || undefined
+  );
+  if (!turnstileOk) {
+    return json({ error: 'Verification failed — please try again.' }, 403);
+  }
   const cleanName = String(name || '').trim();
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanName) {

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { adminRecoveryReset } from '../services/adminApi';
 import PasswordField from '../components/PasswordField';
+import TurnstileWidget from '../components/TurnstileWidget';
 
 // Admin password recovery — route "/shop/admin/forgot", linked from
 // the admin sign-in page ("Forgot password?").
@@ -20,6 +21,7 @@ export default function AdminForgot() {
   const [recoveryCode, setRecoveryCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -40,7 +42,12 @@ export default function AdminForgot() {
     }
     setLoading(true);
     try {
-      await adminRecoveryReset(username.trim(), recoveryCode, newPassword);
+      await adminRecoveryReset(
+        username.trim(),
+        recoveryCode,
+        newPassword,
+        turnstileToken || undefined
+      );
       navigate('/shop/admin', { replace: true });
     } catch (err) {
       setError(err.message);
@@ -101,6 +108,7 @@ export default function AdminForgot() {
           onChange={(e) => setConfirm(e.target.value)}
           required
         />
+        <TurnstileWidget onToken={setTurnstileToken} />
         {error && (
           <p className="form-error" role="alert">
             {error}

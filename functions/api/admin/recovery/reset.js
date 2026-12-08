@@ -36,6 +36,7 @@ import {
   clearRecoveryFailures,
   RECOVERY_MAX_FAILURES,
 } from '../../_lib/db.js';
+import { verifyTurnstileToken } from '../../_lib/turnstile.js';
 
 export const onRequestPost = handle(async ({ request, env }) => {
   const expected = env.ADMIN_RECOVERY_CODE || '';
@@ -51,6 +52,21 @@ export const onRequestPost = handle(async ({ request, env }) => {
 
   const body = await request.json().catch(() => ({}));
   const { username, recoveryCode, newPassword } = body || {};
+
+  // Turnstile (2026-12-07): this reset is the app's forgot-password
+  // request — a public POST worth a bot check. Dormant until
+  // TURNSTILE_SECRET_KEY is configured (see _lib/turnstile.js);
+  // while dormant the flow below is byte-identical to before. Once
+  // armed, a missing/failed token is one generic 403 and does NOT
+  // spend any of the recovery-code attempt budget.
+  const turnstileOk = await verifyTurnstileToken(
+    env,
+    body && body.turnstileToken,
+    request.headers.get('CF-Connecting-IP') || undefined
+  );
+  if (!turnstileOk) {
+    return json({ error: 'Verification failed — please try again.' }, 403);
+  }
 
   const name = String(username || '').trim();
   if (name.length < 3) {

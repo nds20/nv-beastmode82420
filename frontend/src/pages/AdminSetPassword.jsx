@@ -1,11 +1,23 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
+  activateAdminTotp,
   changeAdminPassword,
+  disableAdminTotp,
+  fetchAdminTotpStatus,
   getAdminMustChange,
   getAdminToken,
+  setupAdminTotp,
 } from '../services/adminApi';
 import PasswordField from '../components/PasswordField';
+import TwoFactorSettings from '../components/TwoFactorSettings';
+
+const ADMIN_TOTP_API = {
+  fetchStatus: fetchAdminTotpStatus,
+  setup: setupAdminTotp,
+  activate: activateAdminTotp,
+  disable: disableAdminTotp,
+};
 
 // Set / change your own admin password — route
 // "/shop/admin/set-password" (multi-admin, 2026-11-09).
@@ -118,6 +130,18 @@ export default function AdminSetPassword() {
           <Link to="/shop/admin">Back to the dashboard</Link>
         </p>
       </form>
+
+      {/* Two-factor settings (2026-12-07): this page is the admin
+          account-settings page, so the opt-in 2FA controls live
+          here, under the password form. Env/demo sign-ins have no
+          stored account — the component surfaces the API's
+          explanation for them. */}
+      <div className="form-card" style={{ marginTop: 24 }}>
+        <h2 className="section-title" style={{ fontSize: 26, marginBottom: 12 }}>
+          Two-Factor Authentication
+        </h2>
+        <TwoFactorSettings api={ADMIN_TOTP_API} idPrefix="adminTotp" />
+      </div>
     </main>
   );
 }

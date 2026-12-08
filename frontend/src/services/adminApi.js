@@ -263,10 +263,15 @@ export async function adminSetup(username, password) {
  * surface verbatim — including the 503 that explains the code has
  * not been set up yet.
  */
-export async function adminRecoveryReset(username, recoveryCode, newPassword) {
+export async function adminRecoveryReset(username, recoveryCode, newPassword, turnstileToken) {
   const data = await postJson(
     '/api/admin/recovery/reset',
-    { username, recoveryCode, newPassword },
+    {
+      username,
+      recoveryCode,
+      newPassword,
+      ...(turnstileToken ? { turnstileToken } : {}),
+    },
     { authed: false }
   );
   setAdminSession(data);
@@ -343,6 +348,52 @@ export async function changeAdminPassword(currentPassword, newPassword) {
     // Storage unavailable — the server-side flag is cleared either way.
   }
   return data;
+}
+
+// ----- Two-factor authentication (2026-12-07, opt-in) -------------------------
+//
+//   POST /api/admin/login/verify-totp        { challenge, code } ->
+//          the session (the login route answered a correct password
+//          with { totpRequired, challenge } instead of one)
+//   GET  /api/admin/accounts/totp/status     -> { enabled }
+//   POST /api/admin/accounts/totp/setup      -> { secret, otpauthUri }
+//   POST /api/admin/accounts/totp/activate   { secret, code } ->
+//          { enabled, backupCodes } — the codes' one showing
+//   POST /api/admin/accounts/totp/disable    { password, code }
+
+/**
+ * Trade a login challenge + code for the session
+ * (POST /api/admin/login/verify-totp). Stores the session exactly
+ * like adminLogin does.
+ */
+export async function adminVerifyTotp(challenge, code) {
+  const data = await postJson(
+    '/api/admin/login/verify-totp',
+    { challenge, code },
+    { authed: false }
+  );
+  setAdminSession(data);
+  return data;
+}
+
+/** Is two-factor on for the signed-in admin's stored account? */
+export async function fetchAdminTotpStatus() {
+  return adminFetch('/api/admin/accounts/totp/status');
+}
+
+/** Begin enrollment: { secret, otpauthUri } for the authenticator app. */
+export async function setupAdminTotp() {
+  return postJson('/api/admin/accounts/totp/setup', {});
+}
+
+/** Finish enrollment; resolves to { enabled, backupCodes } — shown once. */
+export async function activateAdminTotp(secret, code) {
+  return postJson('/api/admin/accounts/totp/activate', { secret, code });
+}
+
+/** Turn two-factor off (demands the password AND a live code). */
+export async function disableAdminTotp(password, code) {
+  return postJson('/api/admin/accounts/totp/disable', { password, code });
 }
 
 /** The admin order inbox: { orders: [...], newCount }, newest first. */

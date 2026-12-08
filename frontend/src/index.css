@@ -412,6 +412,26 @@ a.add-btn { text-decoration: none; display: inline-flex; }
 .password-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .form-error { color: var(--danger); font-size: 14px; margin: 10px 0; }
+/* Two-factor + Turnstile (2026-12-07): the enrollment secret reads
+   as a key, the backup codes as a save-them-now list, and the
+   Turnstile holder reserves the widget's footprint (300x65) so a
+   late-loading widget never shifts the form. All wrap-safe on
+   phones — no horizontal scroll. */
+.totp-secret {
+  background: var(--field-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;
+  font-size: 17px; letter-spacing: 2px; word-break: break-all;
+}
+.backup-codes {
+  list-style: none; display: grid; grid-template-columns: 1fr 1fr;
+  gap: 8px 18px; margin: 0 0 18px; padding: 0;
+}
+.backup-codes li {
+  background: var(--field-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 9px 12px; text-align: center;
+  font-size: 16px; letter-spacing: 1.5px;
+}
+.turnstile-wrap { margin: 14px 0 4px; min-height: 65px; }
 .check-line { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--muted); margin: 14px 0; }
 .check-line input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--gold); }
 .form-switch { margin-top: 18px; font-size: 14px; color: var(--muted); }

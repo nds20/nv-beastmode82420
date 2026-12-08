@@ -294,6 +294,63 @@ export function ensureAdminColumns(env) {
   return adminColumnsPromise;
 }
 
+// ----- Two-factor columns (lazy ensure) ---------------------------------------
+//
+// Same lazy pattern as the admin ensure above (two-factor auth,
+// owner direction 2026-12-07 — OPT-IN, never forced). Both account
+// stores gain the same three columns:
+//   totp_secret       TEXT NULL — the base32 TOTP secret, written at
+//                     enrollment activation; NULL while 2FA is off.
+//   totp_enabled      INTEGER NOT NULL DEFAULT 0 — the switch the
+//                     login routes consult after the password checks
+//                     out. Existing rows read 0 — nobody's sign-in
+//                     changes until they turn 2FA on themselves.
+//   totp_backup_codes TEXT NULL — a JSON array of PBKDF2 records
+//                     ({ salt, hash }) for the one-time backup codes
+//                     minted at activation; a spent code's record is
+//                     removed, so the array only ever shrinks.
+// cloudflare/schema.sql carries the columns for fresh installs and
+// cloudflare/migration-totp.sql documents the same ALTERs.
+
+const TOTP_COLUMNS = {
+  admin_accounts: [
+    ['totp_secret', 'TEXT'],
+    ['totp_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+    ['totp_backup_codes', 'TEXT'],
+  ],
+  customers: [
+    ['totp_secret', 'TEXT'],
+    ['totp_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+    ['totp_backup_codes', 'TEXT'],
+  ],
+};
+
+let totpColumnsPromise = null;
+
+export function ensureTotpColumns(env) {
+  if (!totpColumnsPromise) {
+    totpColumnsPromise = (async () => {
+      for (const [table, columns] of Object.entries(TOTP_COLUMNS)) {
+        // eslint-disable-next-line no-await-in-loop
+        const { results } = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+        const existing = new Set((results || []).map((row) => row.name));
+        for (const [name, type] of columns) {
+          if (!existing.has(name)) {
+            // eslint-disable-next-line no-await-in-loop
+            await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`).run();
+          }
+        }
+      }
+      return true;
+    })().catch((err) => {
+      // Same retry rule as the other ensures: never poison the isolate.
+      totpColumnsPromise = null;
+      throw err;
+    });
+  }
+  return totpColumnsPromise;
+}
+
 // ----- Offers columns + table (lazy ensure) -----------------------------------
 //
 // Best Offer (owner direction 2026-11-10 — see docs/OFFERS.md). Two
@@ -1167,10 +1224,11 @@ export async function findAccount(env, username) {
   const wanted = String(username || '').trim();
   if (!wanted) return null;
   await ensureAdminColumns(env);
+  await ensureTotpColumns(env);
   // The username column is COLLATE NOCASE, so this match is case-insensitive
   // exactly like the Node accounts store's find().
   return env.DB.prepare(
-    'SELECT username, salt, hash, created_at, must_change FROM admin_accounts WHERE username = ?'
+    'SELECT username, salt, hash, created_at, must_change, totp_secret, totp_enabled, totp_backup_codes FROM admin_accounts WHERE username = ?'
   )
     .bind(wanted)
     .first();
@@ -1238,6 +1296,42 @@ export async function verifyAccount(env, username, password) {
     return false;
   }
   return verifyPassword(password || '', account.salt, account.hash);
+}
+
+// ----- Two-factor state (admin accounts) ----------------------------------------
+// The stored 2FA state of one admin account, normalized:
+// { secret, enabled, backupCodes } — secret/backupCodes null and
+// enabled false while 2FA is off. Null when the account doesn't exist.
+
+function rowToTotpState(row) {
+  if (!row) return null;
+  return {
+    secret: row.totp_secret || null,
+    enabled: Number(row.totp_enabled) === 1,
+    backupCodes: row.totp_backup_codes || null,
+  };
+}
+
+export async function getAdminTotp(env, username) {
+  const account = await findAccount(env, username);
+  return rowToTotpState(account);
+}
+
+/** Write an admin account's full 2FA state (activation, backup spend). */
+export async function saveAdminTotp(env, username, state) {
+  const name = String(username || '').trim();
+  if (!name) return;
+  await ensureTotpColumns(env);
+  await env.DB.prepare(
+    'UPDATE admin_accounts SET totp_secret = ?, totp_enabled = ?, totp_backup_codes = ? WHERE username = ?'
+  )
+    .bind(state.secret || null, state.enabled ? 1 : 0, state.backupCodes || null, name)
+    .run();
+}
+
+/** Turn an admin account's 2FA fully off and wipe its secret + codes. */
+export async function clearAdminTotp(env, username) {
+  await saveAdminTotp(env, username, { secret: null, enabled: false, backupCodes: null });
 }
 
 // ----- Admin management (multi-admin, 2026-11-09) ------------------------------
@@ -1326,8 +1420,9 @@ function normalizeEmail(email) {
 export async function findCustomerRowByEmail(env, email) {
   const wanted = normalizeEmail(email);
   if (!wanted) return null;
+  await ensureTotpColumns(env);
   return env.DB.prepare(
-    'SELECT id, name, email, salt, hash, created_at FROM customers WHERE email = ?'
+    'SELECT id, name, email, salt, hash, created_at, totp_secret, totp_enabled, totp_backup_codes FROM customers WHERE email = ?'
   )
     .bind(wanted)
     .first();
@@ -1389,6 +1484,38 @@ export async function verifyCustomerCredentials(env, email, password) {
   return ok ? rowToCustomer(row) : null;
 }
 
+// ----- Two-factor state (customers) ---------------------------------------------
+// The customer twin of the admin state above, keyed by customer id.
+
+export async function getCustomerTotp(env, customerId) {
+  const cid = Number(customerId);
+  if (!Number.isFinite(cid)) return null;
+  await ensureTotpColumns(env);
+  const row = await env.DB.prepare(
+    'SELECT totp_secret, totp_enabled, totp_backup_codes FROM customers WHERE id = ?'
+  )
+    .bind(cid)
+    .first();
+  return rowToTotpState(row);
+}
+
+/** Write a customer's full 2FA state (activation, backup spend). */
+export async function saveCustomerTotp(env, customerId, state) {
+  const cid = Number(customerId);
+  if (!Number.isFinite(cid)) return;
+  await ensureTotpColumns(env);
+  await env.DB.prepare(
+    'UPDATE customers SET totp_secret = ?, totp_enabled = ?, totp_backup_codes = ? WHERE id = ?'
+  )
+    .bind(state.secret || null, state.enabled ? 1 : 0, state.backupCodes || null, cid)
+    .run();
+}
+
+/** Turn a customer's 2FA fully off and wipe its secret + codes. */
+export async function clearCustomerTotp(env, customerId) {
+  await saveCustomerTotp(env, customerId, { secret: null, enabled: false, backupCodes: null });
+}
+
 // ----- App settings (key/value) ---------------------------------------------------
 
 /** Read one app_settings value; null when the key has never been set. */
@@ -1445,6 +1572,44 @@ export async function recordRecoveryFailure(env, now = Date.now()) {
 /** A successful reset wipes the counter — the lockout is for guessers. */
 export async function clearRecoveryFailures(env) {
   await setSetting(env, RECOVERY_ATTEMPT_KEY, '[]');
+}
+
+// ----- Two-factor verify attempts -----------------------------------------------
+// The recovery counter's shape, per identity: failed TOTP/backup
+// code attempts live as a JSON timestamp array in app_settings under
+// a scope key ('admin:<username>' / 'customer:<id>'), pruned to a
+// rolling hour on every read. Five failures inside the hour and the
+// verify endpoints refuse EVERY further code — even a correct one —
+// until the window passes. A successful verify clears the counter.
+
+export const TOTP_ATTEMPT_KEY_PREFIX = 'totp_failed_attempts:';
+export const TOTP_WINDOW_MS = 60 * 60 * 1000;
+export const TOTP_MAX_FAILURES = 5;
+
+/** Failed two-factor attempts for one identity still inside the window. */
+export async function getTotpFailures(env, scope, now = Date.now()) {
+  const raw = await getSetting(env, `${TOTP_ATTEMPT_KEY_PREFIX}${scope}`);
+  let parsed = [];
+  try {
+    parsed = raw ? JSON.parse(raw) : [];
+  } catch {
+    parsed = [];
+  }
+  if (!Array.isArray(parsed)) parsed = [];
+  return parsed.filter((t) => typeof t === 'number' && now - t < TOTP_WINDOW_MS);
+}
+
+/** Record one failed two-factor attempt (window-pruned); returns the count. */
+export async function recordTotpFailure(env, scope, now = Date.now()) {
+  const recent = await getTotpFailures(env, scope, now);
+  recent.push(now);
+  await setSetting(env, `${TOTP_ATTEMPT_KEY_PREFIX}${scope}`, JSON.stringify(recent));
+  return recent.length;
+}
+
+/** A successful verify wipes the identity's counter. */
+export async function clearTotpFailures(env, scope) {
+  await setSetting(env, `${TOTP_ATTEMPT_KEY_PREFIX}${scope}`, '[]');
 }
 
 /**

@@ -124,7 +124,14 @@ CREATE TABLE IF NOT EXISTS admin_accounts (
   -- owner-issued temporary password; login then asks the holder to
   -- set her own (see docs/ADMINS.md). DEFAULT 0 — accounts that
   -- chose their own password are never flagged.
-  must_change INTEGER NOT NULL DEFAULT 0
+  must_change INTEGER NOT NULL DEFAULT 0,
+  -- Two-factor (2026-12-07, opt-in): the base32 TOTP secret, the
+  -- on/off switch the login route consults, and a JSON array of
+  -- PBKDF2 records for the one-time backup codes. All inert until
+  -- the holder turns 2FA on (see docs/TWO_FACTOR.md).
+  totp_secret       TEXT,
+  totp_enabled      INTEGER NOT NULL DEFAULT 0,
+  totp_backup_codes TEXT
 );
 
 -- Customer (shopper) accounts. Ids AUTOINCREMENT from 1 and NO rows are
@@ -138,7 +145,13 @@ CREATE TABLE IF NOT EXISTS customers (
   email      TEXT NOT NULL COLLATE NOCASE UNIQUE,
   salt       TEXT NOT NULL,
   hash       TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  -- Two-factor (2026-12-07, opt-in): same three columns as
+  -- admin_accounts above — TOTP secret, on/off switch, and the
+  -- JSON array of PBKDF2 backup-code records.
+  totp_secret       TEXT,
+  totp_enabled      INTEGER NOT NULL DEFAULT 0,
+  totp_backup_codes TEXT
 );
 
 -- Key/value settings. Currently one row: the generated

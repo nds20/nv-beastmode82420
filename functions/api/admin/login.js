@@ -12,8 +12,9 @@ import {
   checkCredentials,
   checkDummyCredentials,
   issueToken,
+  issueAdminTotpChallenge,
 } from '../_lib/auth.js';
-import { hasAccounts, verifyAccount, findAccount } from '../_lib/db.js';
+import { hasAccounts, verifyAccount, findAccount, getAdminTotp } from '../_lib/db.js';
 
 export const onRequestPost = handle(async ({ request, env }) => {
   const body = await request.json().catch(() => ({}));
@@ -33,6 +34,22 @@ export const onRequestPost = handle(async ({ request, env }) => {
   }
 
   if (!authSource) return json({ error: 'Invalid credentials' }, 401);
+
+  // Two-factor (2026-12-07, opt-in): a STORED account with 2FA on
+  // does not get a session for a correct password alone — it gets a
+  // 5-minute challenge to trade in at /api/admin/login/verify-totp.
+  // Env and demo sign-ins have no stored row, hence no 2FA; their
+  // path below is byte-identical to before, as is every stored
+  // account that never turned 2FA on.
+  if (authSource === 'account') {
+    const account = await findAccount(env, username);
+    const state = account ? await getAdminTotp(env, account.username) : null;
+    if (state && state.enabled) {
+      const challenge = await issueAdminTotpChallenge(env, account.username);
+      return json({ totpRequired: true, authSource, ...challenge });
+    }
+  }
+
   const token = await issueToken(env, String(username).trim());
 
   // Forced first change (multi-admin, 2026-11-09): an account the
